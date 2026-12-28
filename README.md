@@ -1,6 +1,31 @@
-# liquid_refresh
+<p align="center">
+  <img src="assets/logo.png" alt="liquid_refresh logo" width="180" />
+</p>
 
-液态水滴融合风格的 Flutter 下拉刷新组件（Liquid Pull-to-Refresh）。
+<h1 align="center">liquid_refresh</h1>
+
+<p align="center">液态水滴融合风格的 Flutter 下拉刷新组件（Liquid Pull-to-Refresh）。</p>
+
+<p align="center">
+  <a href="https://github.com/devoink/liquid_refresh/actions/workflows/ci.yml">
+    <img src="https://github.com/devoink/liquid_refresh/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  </a>
+  <a href="https://github.com/devoink/liquid_refresh/actions/workflows/deploy-web.yml">
+    <img src="https://github.com/devoink/liquid_refresh/actions/workflows/deploy-web.yml/badge.svg" alt="Deploy Web Example" />
+  </a>
+  <a href="https://devoink.github.io/liquid_refresh/">
+    <img src="https://img.shields.io/badge/demo-GitHub%20Pages-399BFD?logo=githubpages&logoColor=white" alt="Live Demo" />
+  </a>
+  <a href="https://flutter.dev">
+    <img src="https://img.shields.io/badge/Flutter-%3E%3D3.47-02569B?logo=flutter&logoColor=white" alt="Flutter >= 3.47" />
+  </a>
+  <a href="https://dart.dev">
+    <img src="https://img.shields.io/badge/Dart-%5E3.13-0175C2?logo=dart&logoColor=white" alt="Dart ^3.13" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-22C55E" alt="MIT License" />
+  </a>
+</p>
 
 顶部液面与圆形水滴通过连续曲率轮廓连接，下拉时拉出细颈、到达阈值后水滴分离并在水滴内展示图标，刷新结束后通过细颈重新融合并收回顶部。纯色填充，无渐变、无阴影。
 
@@ -13,7 +38,7 @@
 - 占位高度：刷新期间列表保持在刷新组件下方，结束后随水滴收回平滑回到顶部。
 - 纯色样式：`LiquidRefreshStyle.ocean`（海洋蓝）、`brand`（品牌红）、`onPrimary`（白色液体），也可自定义配色。
 - 宽屏一致：几何按 420 的设计宽度上限收敛并居中，平板 / 桌面窗口下细颈比例与水滴分离距离和手机保持一致。
-- 高度可配置：触发阈值、最大下拉距离、阻尼、水滴尺寸、细颈拉伸、动画时长、文案和配色等。
+- 高度可配置：触发阈值、最大下拉距离、阻尼、水滴尺寸、细颈拉长、动画时长、文案和配色等。
 
 ## 环境要求
 
