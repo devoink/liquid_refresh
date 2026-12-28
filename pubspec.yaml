@@ -1,0 +1,24 @@
+name: liquid_refresh
+description: 液态水滴融合风格的下拉刷新组件，包含细颈拉丝、水滴分离、表面张力回弹与状态文案。
+version: 0.1.0
+repository: https://github.com/devoink/liquid_refresh
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+topics:
+  - refresh
+  - animation
+  - liquid
+  - ui
