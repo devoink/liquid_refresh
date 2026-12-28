@@ -391,6 +391,24 @@ void main() {
       ),
       0.0,
     );
+
+    // 文案缩放：下拉初期由小放大，达到阈值及刷新阶段为 1.0，回归时收缩。
+    double scale(LiquidRefreshPhase phase, double gap, double run) =>
+        liquidStatusLabelScale(
+          phase: phase,
+          gap: gap,
+          returnProgress: run,
+          config: config,
+        );
+    expect(scale(LiquidRefreshPhase.idle, 0, 0), lessThan(0.6));
+    expect(scale(LiquidRefreshPhase.idle, 30, 0), inExclusiveRange(0.55, 1.0));
+    expect(
+      scale(LiquidRefreshPhase.idle, config.triggerThreshold, 0),
+      closeTo(1.0, 0.001),
+    );
+    expect(scale(LiquidRefreshPhase.refreshing, 0, 0), 1.0);
+    expect(scale(LiquidRefreshPhase.success, 0, 0), 1.0);
+    expect(scale(LiquidRefreshPhase.returning, 0, 0.22), lessThan(1.0));
   });
 
   test("细颈拉长只增加下拉细颈高度，不改变水滴直径与顶部宽度", () {

@@ -176,6 +176,13 @@ class LiquidLabelPainter extends CustomPainter {
     );
     if (!pose.visible) return;
 
+    final scale = liquidStatusLabelScale(
+      phase: phaseValue,
+      gap: gap.value,
+      returnProgress: returnAnim.value,
+      config: config,
+    );
+
     // 文案始终位于圆形水滴正下方并随水滴移动。
     final labelY = pose.dropCenterY + pose.dropRadius + kLiquidLabelGap;
     final color = config.style.color;
@@ -203,7 +210,12 @@ class LiquidLabelPainter extends CustomPainter {
       _cachedColor = color;
     }
     final painter = _cachedTextPainter!;
-    painter.paint(canvas, Offset((size.width - painter.width) / 2.0, labelY));
+    // 以文案顶部中心为缩放原点，随液体拉出进度由小放大。
+    canvas.save();
+    canvas.translate(size.width / 2.0, labelY);
+    canvas.scale(scale);
+    painter.paint(canvas, Offset(-painter.width / 2.0, 0));
+    canvas.restore();
   }
 
   @override

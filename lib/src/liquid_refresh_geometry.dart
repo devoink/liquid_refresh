@@ -199,6 +199,32 @@ double liquidRefreshHoldHeight({
   return labelBottom + _kHoldBottomGap;
 }
 
+/// 圆形水滴下方状态文案的缩放比例。
+/// 下拉阶段随拉出进度由小放大（缩放原点在文案顶部中心），
+/// 刷新与结果阶段保持原始大小，回归渐隐时同步略微收缩。
+double liquidStatusLabelScale({
+  required LiquidRefreshPhase phase,
+  required double gap,
+  required double returnProgress,
+  required LiquidRefreshConfig config,
+}) {
+  switch (phase) {
+    case LiquidRefreshPhase.idle:
+      final raw = math.max(0.0, gap);
+      final triggerVisual = math.max(1.0, config.effectiveTriggerDistance);
+      final visual = math.min(raw * config.damping, config.maxPullDistance);
+      final p = _clamp01(visual / triggerVisual);
+      return 0.55 + 0.45 * _smooth(0.10, 0.55, p);
+    case LiquidRefreshPhase.detaching:
+    case LiquidRefreshPhase.refreshing:
+    case LiquidRefreshPhase.success:
+    case LiquidRefreshPhase.failure:
+      return 1.0;
+    case LiquidRefreshPhase.returning:
+      return 1.0 - 0.25 * _smooth(0.0, 0.22, returnProgress);
+  }
+}
+
 /// 圆形水滴下方状态文案透明度。
 double liquidStatusLabelOpacity({
   required LiquidRefreshPhase phase,
