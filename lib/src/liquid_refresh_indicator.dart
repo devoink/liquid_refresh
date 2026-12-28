@@ -18,10 +18,13 @@ class _PullGestureState {
   bool active = false;
   bool fromTop = false;
 
+  /// 刷新进行中锁定顶部越界，避免用户继续下拉与占位回弹竞争。
+  bool topLocked = false;
+
   /// 刷新进行中需要保留的顶部越界占位高度（为 null 表示正常回弹）。
   double? holdGap;
 
-  bool get allowTopOverscroll => active && fromTop;
+  bool get allowTopOverscroll => active && fromTop && !topLocked;
 }
 
 /// 自定义 ScrollPhysics：
@@ -35,6 +38,10 @@ class TopBouncePhysics extends BouncingScrollPhysics {
   const TopBouncePhysics._shared(this._gesture, {super.parent});
 
   final _PullGestureState _gesture;
+
+  /// 刷新期间是否锁定顶部越界。
+  bool get topLocked => _gesture.topLocked;
+  set topLocked(bool value) => _gesture.topLocked = value;
 
   /// 触发刷新后列表需要保持的顶部占位高度；设为 null 恢复正常回弹。
   double? get holdGap => _gesture.holdGap;
@@ -112,14 +119,17 @@ class TopBouncePhysics extends BouncingScrollPhysics {
 }
 
 /// 顶部下拉时露出的背景延展，用绘制而不是布局，避免下拉过程触发布局刷新。
+/// [boxPainter] 由外部按 [decoration] 缓存并负责释放，避免每帧重建。
 class CpGapBackgroundPainter extends CustomPainter {
   CpGapBackgroundPainter({
     required this.gap,
+    required this.boxPainter,
     required this.decoration,
     required this.textDirection,
   }) : super(repaint: gap);
 
   final ValueListenable<double> gap;
+  final BoxPainter boxPainter;
   final Decoration decoration;
   final TextDirection textDirection;
 
@@ -128,18 +138,17 @@ class CpGapBackgroundPainter extends CustomPainter {
     final extent = gap.value;
     if (extent <= 0.01) return;
     final paintSize = Size(size.width, math.min(extent, size.height));
-    final painter = decoration.createBoxPainter(() {});
-    painter.paint(
+    boxPainter.paint(
       canvas,
       Offset.zero,
       ImageConfiguration(size: paintSize, textDirection: textDirection),
     );
-    painter.dispose();
   }
 
   @override
   bool shouldRepaint(covariant CpGapBackgroundPainter oldDelegate) {
     return oldDelegate.gap != gap ||
+        oldDelegate.boxPainter != boxPainter ||
         oldDelegate.decoration != decoration ||
         oldDelegate.textDirection != textDirection;
   }
@@ -208,27 +217,66 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
   bool _armedHaptic = false;
   bool _refreshInFlight = false;
 
+  /// 从 MediaQuery 读取的窗口宽度与顶部安全区，在 didChangeDependencies 中更新，
+  /// 避免在滚动回调里查询 InheritedWidget 并注册额外依赖。
+  double _mediaWidth = 0.0;
+  double _mediaTopInset = 0.0;
+
+  /// 占位高度缓存：拖拽越界期间每帧读取，但只在宽度、安全区、视口贴顶状态或配置变化时重算。
+  double? _holdHeightCache;
+  double? _holdWidthCache;
+  double? _holdTopInsetCache;
+  bool? _holdAtTopCache;
+
+  /// 下拉露出背景的 BoxPainter 按 decoration 缓存，避免每帧创建与销毁。
+  BoxPainter? _gapBoxPainter;
+  Decoration? _gapBoxPainterDecoration;
+
+  /// 文案 painter 持有用于复用的 TextPainter 缓存，在重建或销毁时释放。
+  LiquidLabelPainter? _labelPainter;
+
   /// 刷新组件区域的占位高度（顶部余液 + 水滴 + 下方文字）。
   double _holdHeight() {
-    final width = context.size?.width ??
-        MediaQuery.maybeSizeOf(context)?.width ??
-        0.0;
+    final width = context.size?.width ?? _mediaWidth;
+    final topInset = _mediaTopInset;
+    final box = context.findRenderObject();
+    // 视口从屏幕最顶端开始时（box 缺失也按贴顶处理，与旧行为一致），
+    // 内容首部通常自带 SafeArea 顶部留白，占位需扣除状态栏高度，避免重复叠加。
+    final atTop = box is! RenderBox ||
+        !box.hasSize ||
+        box.localToGlobal(Offset.zero).dy <= 0.5;
+    final cached = _holdHeightCache;
+    if (cached != null &&
+        _holdWidthCache == width &&
+        _holdTopInsetCache == topInset &&
+        _holdAtTopCache == atTop) {
+      return cached;
+    }
+
     final height = liquidRefreshHoldHeight(
       width: width,
       config: widget.config,
     );
-    // 全屏背景页面（视口从屏幕最顶端开始）的内容首部通常自带 SafeArea 顶部留白；
-    // 刷新占位扣除这段状态栏高度，避免状态栏留白被重复叠加到刷新组件下方。
-    final topInset = MediaQuery.maybePaddingOf(context)?.top ?? 0.0;
-    if (topInset <= 0.0) return height;
-    final box = context.findRenderObject();
-    final viewportTop = box is RenderBox && box.hasSize
-        ? box.localToGlobal(Offset.zero).dy
-        : 0.0;
-    if (viewportTop <= 0.5) {
-      return math.max(0.0, height - topInset);
+    final resolved = (atTop && topInset > 0.0)
+        ? math.max(0.0, height - topInset)
+        : height;
+    _holdWidthCache = width;
+    _holdTopInsetCache = topInset;
+    _holdAtTopCache = atTop;
+    _holdHeightCache = resolved;
+    return resolved;
+  }
+
+  BoxPainter _resolveGapBoxPainter(Decoration decoration) {
+    final cached = _gapBoxPainter;
+    if (cached != null && _gapBoxPainterDecoration == decoration) {
+      return cached;
     }
-    return height;
+    cached?.dispose();
+    final created = decoration.createBoxPainter(() {});
+    _gapBoxPainter = created;
+    _gapBoxPainterDecoration = decoration;
+    return created;
   }
 
   @override
@@ -247,8 +295,25 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final mediaQuery = MediaQuery.maybeOf(context);
+    _mediaWidth = mediaQuery?.size.width ?? 0.0;
+    _mediaTopInset = mediaQuery?.padding.top ?? 0.0;
+    _holdHeightCache = null;
+  }
+
+  @override
   void didUpdateWidget(covariant LiquidRefreshIndicator oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.config != widget.config) {
+      _holdHeightCache = null;
+    }
+    if (oldWidget.overscrollDecoration != widget.overscrollDecoration) {
+      _gapBoxPainter?.dispose();
+      _gapBoxPainter = null;
+      _gapBoxPainterDecoration = null;
+    }
     if (oldWidget.config.detachDuration != widget.config.detachDuration) {
       _detach.duration = widget.config.detachDuration;
     }
@@ -265,6 +330,11 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
 
   @override
   void dispose() {
+    _gapBoxPainter?.dispose();
+    _gapBoxPainter = null;
+    _gapBoxPainterDecoration = null;
+    _labelPainter?.disposeCachedTextPainter();
+    _labelPainter = null;
     _detach.dispose();
     _returnAnim.dispose();
     _spin.dispose();
@@ -357,6 +427,8 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
   Future<void> _beginRefresh() async {
     if (_refreshInFlight) return;
     _refreshInFlight = true;
+    // 刷新与回归期间锁住顶部越界，避免继续下拉与占位回弹/收回动画竞争。
+    _physics.topLocked = true;
     final config = widget.config;
     final start = math.max(config.triggerThreshold, _gap.value);
     _startGap.value = start;
@@ -374,7 +446,9 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
     // 立即开始刷新请求，不阻塞分离动画；任何异常按失败处理。
     final resultFuture = Future<LiquidRefreshResult>.sync(widget.onRefresh)
         .catchError((Object error, StackTrace stack) {
-      debugPrint("[liquid_refresh] refresh failed: $error\n$stack");
+      if (kDebugMode) {
+        debugPrint("[liquid_refresh] refresh failed: $error\n$stack");
+      }
       return LiquidRefreshResult.failure;
     });
 
@@ -427,7 +501,9 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
     } on TickerCanceled {
       return;
     } catch (error, stack) {
-      debugPrint("[liquid_refresh] unexpected error: $error\n$stack");
+      if (kDebugMode) {
+        debugPrint("[liquid_refresh] unexpected error: $error\n$stack");
+      }
     } finally {
       if (mounted) {
         // 异常路径下若占位尚未释放，先让列表回到顶部再结束刷新阶段。
@@ -444,6 +520,7 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
           _returnAnim.value = 0;
           _resultAnim.value = 0;
           _result.value = null;
+          _physics.topLocked = false;
           _setPhase(LiquidRefreshPhase.idle);
           _refreshInFlight = false;
         }
@@ -474,6 +551,19 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
     final config = widget.config;
     final textDirection = Directionality.of(context);
     final decoration = widget.overscrollDecoration;
+    // 重建时释放旧文案 painter 的 TextPainter 缓存，再创建新的缓存实例。
+    _labelPainter?.disposeCachedTextPainter();
+    _labelPainter = LiquidLabelPainter(
+      config: config,
+      gap: _gap,
+      startGap: _startGap,
+      phase: _phase,
+      result: _result,
+      detach: _detach,
+      returnAnim: _returnAnim,
+      resultAnim: _resultAnim,
+    );
+    final labelPainter = _labelPainter!;
 
     return Stack(
       fit: StackFit.expand,
@@ -485,6 +575,7 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
                 child: CustomPaint(
                   painter: CpGapBackgroundPainter(
                     gap: _gap,
+                    boxPainter: _resolveGapBoxPainter(decoration),
                     decoration: decoration,
                     textDirection: textDirection,
                   ),
@@ -532,16 +623,7 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
                     ),
                     RepaintBoundary(
                       child: CustomPaint(
-                        painter: LiquidLabelPainter(
-                          config: config,
-                          gap: _gap,
-                          startGap: _startGap,
-                          phase: _phase,
-                          result: _result,
-                          detach: _detach,
-                          returnAnim: _returnAnim,
-                          resultAnim: _resultAnim,
-                        ),
+                        painter: labelPainter,
                       ),
                     ),
                     RepaintBoundary(

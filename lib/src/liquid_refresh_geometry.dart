@@ -29,9 +29,23 @@ const double _kReturnFuseEnd = 0.78;
 /// 当前缩小一半，让顶部三角区域的宽度减半并居中。
 const double _kTopWidthScale = 0.5;
 
+/// 几何基准宽度上限：手机等窄屏按真实宽度等比缩放；平板 / 桌面等更宽的
+/// 窗口下几何仍按该宽度计算并居中，避免细颈长度、水滴分离距离随窗口宽度
+/// 一起放大，导致宽屏出现拐点与水滴离顶部过远。
+const double _kDesignMaxWidth = 420.0;
+
+/// 超过阈值后的额外下探衰减系数：收敛松手前水滴继续远离顶部的幅度。
+const double _kOverPullDropFactor = 0.5;
+
+/// 参与几何计算的基准宽度（实际绘制宽度仍由调用方决定，用于水平居中）。
+double _geometryWidth(double width) {
+  return math.min(width, _kDesignMaxWidth);
+}
+
 /// 顶部液态主体半宽（屏幕中心到左右边缘，含 overhang）。
 double _topHalfWidth(double width, LiquidRefreshConfig cfg) {
-  return (width / 2.0 + cfg.topOverhang) * _kTopWidthScale;
+  final designWidth = _geometryWidth(width);
+  return (designWidth / 2.0 + cfg.topOverhang) * _kTopWidthScale;
 }
 
 /// 一帧液态轮廓的完整几何描述，由真实下拉距离与阶段动画实时求出。
@@ -180,6 +194,50 @@ double liquidStatusLabelOpacity({
   }
 }
 
+/// 单帧几何缓存：液体主体、文案与图标三个 painter 在同一帧以完全相同的
+/// 参数调用 [computeLiquidPose]，命中缓存后只有第一次真正采样轮廓。
+class _PoseMemo {
+  const _PoseMemo({
+    required this.phase,
+    required this.gap,
+    required this.startGap,
+    required this.detachProgress,
+    required this.returnProgress,
+    required this.width,
+    required this.config,
+    required this.pose,
+  });
+
+  final LiquidRefreshPhase phase;
+  final double gap;
+  final double startGap;
+  final double detachProgress;
+  final double returnProgress;
+  final double width;
+  final LiquidRefreshConfig config;
+  final LiquidPose pose;
+
+  bool matches({
+    required LiquidRefreshPhase phase,
+    required double gap,
+    required double startGap,
+    required double detachProgress,
+    required double returnProgress,
+    required double width,
+    required LiquidRefreshConfig config,
+  }) {
+    return this.phase == phase &&
+        this.gap == gap &&
+        this.startGap == startGap &&
+        this.detachProgress == detachProgress &&
+        this.returnProgress == returnProgress &&
+        this.width == width &&
+        (identical(config, this.config) || this.config == config);
+  }
+}
+
+_PoseMemo? _lastPoseMemo;
+
 /// 根据阶段与进度计算当前帧的液态几何。
 LiquidPose computeLiquidPose({
   required LiquidRefreshPhase phase,
@@ -190,18 +248,42 @@ LiquidPose computeLiquidPose({
   required double width,
   required LiquidRefreshConfig config,
 }) {
-  switch (phase) {
-    case LiquidRefreshPhase.idle:
-      return _pullPose(gap, width, config);
-    case LiquidRefreshPhase.detaching:
-      return _detachPose(startGap, detachProgress, width, config);
-    case LiquidRefreshPhase.refreshing:
-    case LiquidRefreshPhase.success:
-    case LiquidRefreshPhase.failure:
-      return _settledPose(width, config);
-    case LiquidRefreshPhase.returning:
-      return _returnPose(width, returnProgress, config);
+  final cached = _lastPoseMemo;
+  if (cached != null &&
+      cached.matches(
+        phase: phase,
+        gap: gap,
+        startGap: startGap,
+        detachProgress: detachProgress,
+        returnProgress: returnProgress,
+        width: width,
+        config: config,
+      )) {
+    return cached.pose;
   }
+
+  final LiquidPose pose = switch (phase) {
+    LiquidRefreshPhase.idle => _pullPose(gap, width, config),
+    LiquidRefreshPhase.detaching =>
+      _detachPose(startGap, detachProgress, width, config),
+    LiquidRefreshPhase.refreshing ||
+    LiquidRefreshPhase.success ||
+    LiquidRefreshPhase.failure =>
+      _settledPose(width, config),
+    LiquidRefreshPhase.returning =>
+      _returnPose(width, returnProgress, config),
+  };
+  _lastPoseMemo = _PoseMemo(
+    phase: phase,
+    gap: gap,
+    startGap: startGap,
+    detachProgress: detachProgress,
+    returnProgress: returnProgress,
+    width: width,
+    config: config,
+    pose: pose,
+  );
+  return pose;
 }
 
 double _clamp01(double v) => v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
@@ -286,7 +368,7 @@ _HangParams _hangingParams({
   final squeeze = _smooth(0.0, 1.0, p);
   final shrink = 1.0 - 0.18 * _smooth(0.25, 0.95, p);
   final topHalf = _topHalfWidth(width, cfg);
-  final baseK = width * 0.84 / 136.0 * cfg.scale;
+  final baseK = _geometryWidth(width) * 0.84 / 136.0 * cfg.scale;
   final k = baseK * grow * shrink;
   final aw = topHalf * grow;
 
@@ -305,10 +387,11 @@ _HangParams _hangingParams({
   final neckExtra = ((5.0 * squeeze + 16.0 * tau) * k +
           0.25 * radius * (1.0 - tau)) *
       neckStretch;
-  final yn = baseYn + neckExtra + 6.0 * k * overT * neckStretch;
+  final overPull = overT * _kOverPullDropFactor;
+  final yn = baseYn + neckExtra + 6.0 * k * overPull * neckStretch;
   final yc = yn +
       1.10 * radius +
-      (10.0 * k * tau + 10.0 * k * overT) * neckStretch;
+      (10.0 * k * tau + 10.0 * k * overPull) * neckStretch;
   final pl = Offset(
     -radius * math.cos(delta),
     yc - radius * math.sin(delta),
@@ -892,27 +975,6 @@ List<Offset> _smoothAngleProfile(
   return out;
 }
 
-List<Offset> _capHalfPoints(double curveHalf, double depth) {
-  if (curveHalf <= 1e-4 || depth <= 1e-4) return const <Offset>[];
-  final kx = curveHalf / _svgA;
-  final ky = depth / _svgBottom;
-  final a = Offset(-curveHalf, 0);
-  final c1 = Offset(-_svgC1 * kx, 0);
-  final c2 = Offset(-_svgC2 * kx, _svgC2y * ky);
-  final d = Offset(-_svgD * kx, _svgDy * ky);
-  final q0 = Offset(-_svgQ0x * kx, _svgQ0y * ky);
-  final r0 = Offset(-_svgR0x * kx, _svgBottom * ky);
-  final m = Offset(0, depth);
-  final pts = <Offset>[];
-  for (var i = 0; i <= 26; i++) {
-    pts.add(_cubic(a, c1, c2, d, i / 26));
-  }
-  for (var i = 1; i <= 32; i++) {
-    pts.add(_cubic(d, q0, r0, m, i / 32));
-  }
-  return pts;
-}
-
 /// 相连阶段的单一连续轮廓（真实水滴融合形态）。
 Path buildConnectedLiquidPath({
   required double width,
@@ -946,24 +1008,53 @@ Path buildResidualCapPath({
   final depth = pose.residualDepth;
   final curveHalf = pose.residualCurveHalfWidth;
   if (depth <= 0.05 || curveHalf <= 0.25) return Path();
-  final half = _capHalfPoints(curveHalf, depth);
-  if (half.length < 4) return Path();
   final topHalf = pose.topHalfWidth;
   final overflowY = pose.overflowY;
+  final kx = curveHalf / _svgA;
+  final ky = depth / _svgBottom;
 
+  // 直接用与参考稿一致的两段三次贝塞尔绘制浅弧：
+  // 右半段 (curveHalf, 0) → (0, depth)，左半段镜像回到 (-curveHalf, 0)，
+  // 相比逐点折线在宽屏或大幅缩放下也不会出现折点。
   final path = Path()
     ..moveTo(-topHalf, -overflowY)
     ..lineTo(topHalf, -overflowY)
     ..lineTo(topHalf, 0)
-    ..lineTo(curveHalf, 0);
-  for (var i = 1; i < half.length; i++) {
-    path.lineTo(-half[i].dx, half[i].dy);
-  }
-  for (var i = half.length - 2; i >= 0; i--) {
-    path.lineTo(half[i].dx, half[i].dy);
-  }
-  path.lineTo(-topHalf, 0);
-  path.close();
+    ..lineTo(curveHalf, 0)
+    ..cubicTo(
+      _svgC1 * kx,
+      0,
+      _svgC2 * kx,
+      _svgC2y * ky,
+      _svgD * kx,
+      _svgDy * ky,
+    )
+    ..cubicTo(
+      _svgQ0x * kx,
+      _svgQ0y * ky,
+      _svgR0x * kx,
+      _svgBottom * ky,
+      0,
+      depth,
+    )
+    ..cubicTo(
+      -_svgR0x * kx,
+      _svgBottom * ky,
+      -_svgQ0x * kx,
+      _svgQ0y * ky,
+      -_svgD * kx,
+      _svgDy * ky,
+    )
+    ..cubicTo(
+      -_svgC2 * kx,
+      _svgC2y * ky,
+      -_svgC1 * kx,
+      0,
+      -curveHalf,
+      0,
+    )
+    ..lineTo(-topHalf, 0)
+    ..close();
   return path.shift(Offset(width / 2.0, pose.topTranslateY));
 }
 

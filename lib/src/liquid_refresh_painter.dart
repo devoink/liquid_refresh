@@ -128,6 +128,20 @@ class LiquidLabelPainter extends CustomPainter {
   final Animation<double> returnAnim;
   final Animation<double> resultAnim;
 
+  TextPainter? _cachedTextPainter;
+  String? _cachedText;
+  double? _cachedOpacity;
+  Color? _cachedColor;
+
+  /// 释放缓存的 [TextPainter] 原生排版资源。
+  void disposeCachedTextPainter() {
+    _cachedTextPainter?.dispose();
+    _cachedTextPainter = null;
+    _cachedText = null;
+    _cachedOpacity = null;
+    _cachedColor = null;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final phaseValue = phase.value;
@@ -163,20 +177,31 @@ class LiquidLabelPainter extends CustomPainter {
 
     // 文案始终位于圆形水滴正下方并随水滴移动。
     final labelY = pose.dropCenterY + pose.dropRadius + kLiquidLabelGap;
-    final painter = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: TextStyle(
-          color: config.style.color.withValues(alpha: opacity),
-          fontSize: kLiquidLabelFontSize,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.3,
-          height: kLiquidLabelLineHeight,
+    final color = config.style.color;
+    if (_cachedTextPainter == null ||
+        _cachedText != text ||
+        _cachedOpacity != opacity ||
+        _cachedColor != color) {
+      _cachedTextPainter?.dispose();
+      _cachedTextPainter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            color: color.withValues(alpha: opacity),
+            fontSize: kLiquidLabelFontSize,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.3,
+            height: kLiquidLabelLineHeight,
+          ),
         ),
-      ),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      _cachedText = text;
+      _cachedOpacity = opacity;
+      _cachedColor = color;
+    }
+    final painter = _cachedTextPainter!;
     painter.paint(
       canvas,
       Offset((size.width - painter.width) / 2.0, labelY),
@@ -257,7 +282,6 @@ class LiquidIconPainter extends CustomPainter {
     final center = Offset(size.width / 2.0, pose.dropCenterY);
     final style = config.style;
     _strokePaint
-      ..maskFilter = null
       ..color = style.iconColor.withValues(alpha: alpha)
       ..strokeWidth = math.max(2.0, pose.dropRadius * 0.10);
 
@@ -267,7 +291,6 @@ class LiquidIconPainter extends CustomPainter {
         canvas,
         center,
         pose.dropRadius,
-        alpha,
         liquidPullArrowFlip(gap.value, config),
       );
       return;
@@ -294,7 +317,6 @@ class LiquidIconPainter extends CustomPainter {
     Canvas canvas,
     Offset center,
     double dropRadius,
-    double alpha,
     double flip,
   ) {
     // 下拉箭头：竖向箭杆 + 下方箭头，随水滴半径缩放；
@@ -303,7 +325,6 @@ class LiquidIconPainter extends CustomPainter {
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.rotate(flip);
-    _strokePaint.color = _strokePaint.color.withValues(alpha: alpha);
     final path = Path()
       ..moveTo(0, -s * 0.95)
       ..lineTo(0, s * 0.75)

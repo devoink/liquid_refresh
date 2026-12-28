@@ -604,4 +604,106 @@ void main() {
     await tester.pumpAndSettle();
     expect(scrollPosition(tester).pixels, 0);
   });
+
+  testWidgets("刷新进行中锁住顶部越界，继续下拉不会叠加占位", (tester) async {
+    final completer = Completer<void>();
+    await pumpIndicator(
+      tester,
+      onRefresh: () async {
+        await completer.future;
+        return LiquidRefreshResult.success;
+      },
+    );
+
+    final gesture = await tester.startGesture(tester.getCenter(scrollView()));
+    await gesture.moveBy(const Offset(0, 300));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    // 等占位弹簧停稳在刷新组件下方。
+    await tester.pump(const Duration(milliseconds: 700));
+    final held = scrollPosition(tester).pixels;
+    expect(held, lessThan(-fastConfig.triggerThreshold));
+
+    // 刷新中再次下拉：顶部越界被物理层锁住，列表位置保持不变。
+    final drag = await tester.startGesture(tester.getCenter(scrollView()));
+    await drag.moveBy(const Offset(0, 240));
+    await tester.pump();
+    expect(scrollPosition(tester).pixels, closeTo(held, 2));
+    await drag.up();
+    await tester.pump();
+    expect(scrollPosition(tester).pixels, closeTo(held, 2));
+
+    completer.complete();
+    await tester.pumpAndSettle();
+    expect(scrollPosition(tester).pixels, 0);
+  });
+
+  test("相同输入直接复用同一帧几何结果", () {
+    const config = LiquidRefreshConfig();
+    LiquidPose compute(double gap) => computeLiquidPose(
+          phase: LiquidRefreshPhase.idle,
+          gap: gap,
+          startGap: 0,
+          detachProgress: 0,
+          returnProgress: 0,
+          width: 390,
+          config: config,
+        );
+
+    final first = compute(60);
+    final second = compute(60);
+    expect(identical(first, second), isTrue);
+    final third = compute(72);
+    expect(identical(second, third), isFalse);
+    expect(third.dropCenterY, greaterThan(first.dropCenterY));
+  });
+
+  test("宽屏按 420 基准宽度收敛几何，桌面预览与手机保持接近", () {
+    const config = LiquidRefreshConfig();
+    LiquidPose pose(double width, double gap) => computeLiquidPose(
+          phase: LiquidRefreshPhase.idle,
+          gap: gap,
+          startGap: 0,
+          detachProgress: 0,
+          returnProgress: 0,
+          width: width,
+          config: config,
+        );
+
+    final wide = pose(800, config.triggerThreshold);
+    final capped = pose(420, config.triggerThreshold);
+    expect(wide.topHalfWidth, closeTo(capped.topHalfWidth, 0.01));
+    expect(wide.dropCenterY, closeTo(capped.dropCenterY, 0.01));
+    expect(wide.dropRadius, closeTo(capped.dropRadius, 0.01));
+    // 420 基准宽度下顶部余液半宽 = (420 / 2 + 20) * 0.5 = 115。
+    expect(wide.topHalfWidth, closeTo(115, 0.01));
+
+    final phone = pose(390, config.triggerThreshold);
+    expect(phone.topHalfWidth, closeTo(107.5, 0.01));
+    // 宽屏水滴分离位置不应再随窗口宽度大幅拉远。
+    expect(wide.dropCenterY - phone.dropCenterY, lessThan(8.0));
+  });
+
+  test("超过阈值后水滴继续下探的幅度收敛在一个水滴半径内", () {
+    const config = LiquidRefreshConfig();
+    LiquidPose pose(double gap) => computeLiquidPose(
+          phase: LiquidRefreshPhase.idle,
+          gap: gap,
+          startGap: 0,
+          detachProgress: 0,
+          returnProgress: 0,
+          width: 800,
+          config: config,
+        );
+
+    final atTrigger = pose(config.triggerThreshold);
+    final atMaxPull = pose(config.maxPullDistance);
+    expect(atMaxPull.connected, isFalse);
+    expect(atTrigger.connected, isFalse);
+    expect(
+      atMaxPull.dropCenterY - atTrigger.dropCenterY,
+      lessThan(config.effectiveBulbRadius),
+    );
+  });
 }
