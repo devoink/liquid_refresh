@@ -4,8 +4,8 @@ import "dart:ui" show PointerDeviceKind;
 import "package:liquid_refresh/liquid_refresh.dart";
 import "package:liquid_refresh/src/liquid_refresh_geometry.dart";
 import "package:liquid_refresh/src/liquid_refresh_painter.dart";
+import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:material_ui/material_ui.dart";
 
 void main() {
   const fastConfig = LiquidRefreshConfig(
@@ -27,22 +27,21 @@ void main() {
     double topPadding = 0,
   }) async {
     final phases = <LiquidRefreshPhase>[];
-    final Widget app = MaterialApp(
-      home: Scaffold(
-        body: LiquidRefreshIndicator(
-          config: config,
-          onRefresh: onRefresh,
-          onPhaseChanged: phases.add,
-          slivers:
-              slivers ??
-              [
-                SliverList.builder(
-                  itemCount: 40,
-                  itemBuilder: (_, i) =>
-                      SizedBox(height: 64, child: Text("item $i")),
-                ),
-              ],
-        ),
+    final Widget app = Directionality(
+      textDirection: TextDirection.ltr,
+      child: LiquidRefreshIndicator(
+        config: config,
+        onRefresh: onRefresh,
+        onPhaseChanged: phases.add,
+        slivers:
+            slivers ??
+            [
+              SliverList.builder(
+                itemCount: 40,
+                itemBuilder: (_, i) =>
+                    SizedBox(height: 64, child: Text("item $i")),
+              ),
+            ],
       ),
     );
     await tester.pumpWidget(

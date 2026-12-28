@@ -1,6 +1,7 @@
 import "dart:math" as math;
 
-import "package:material_ui/material_ui.dart";
+import "package:flutter/animation.dart" show Curves;
+import "package:flutter/painting.dart" show Offset, Path, Rect;
 
 import "liquid_refresh_config.dart";
 

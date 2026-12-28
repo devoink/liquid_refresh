@@ -1,4 +1,6 @@
-import "package:material_ui/material_ui.dart";
+import "dart:ui" show Color;
+
+import "package:flutter/foundation.dart" show immutable;
 
 /// 下拉刷新默认触发阈值（逻辑像素）。
 const double kLiquidRefreshTrigger = 84.0;
@@ -50,18 +52,18 @@ class LiquidRefreshStyle {
   /// 参考图同款海洋蓝。
   static const LiquidRefreshStyle ocean = LiquidRefreshStyle(
     color: Color(0xFF399BFD),
-    iconColor: Colors.white,
+    iconColor: Color(0xFFFFFFFF),
   );
 
   /// 品牌红。
   static const LiquidRefreshStyle brand = LiquidRefreshStyle(
     color: Color(0xFFE60012),
-    iconColor: Colors.white,
+    iconColor: Color(0xFFFFFFFF),
   );
 
   /// 红色插画背景上使用的白色液体。
   static const LiquidRefreshStyle onPrimary = LiquidRefreshStyle(
-    color: Colors.white,
+    color: Color(0xFFFFFFFF),
     iconColor: Color(0xFFE60012),
   );
 

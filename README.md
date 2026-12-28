@@ -41,7 +41,7 @@
 - Flutter `>= 3.47.0`
 - Dart SDK `^3.13.0`
 
-组件基于官方 Material UI 包 `material_ui` 实现（Flutter 3.47+ 已将 Material 拆分为独立包）。
+组件零第三方依赖，仅使用 Flutter SDK 自带的 `widgets` / `rendering` / `animation` / `services` 能力，不依赖 Material 或 Cupertino；可自由用于 Material、Cupertino 或纯自定义 UI 的项目。示例页为了演示交互界面单独使用了 `material_ui`，不影响组件本身。
 
 ## 安装
 
@@ -64,8 +64,8 @@ dependencies:
 ## 使用
 
 ```dart
+import 'package:flutter/widgets.dart';
 import 'package:liquid_refresh/liquid_refresh.dart';
-import 'package:material_ui/material_ui.dart';
 
 class FeedPage extends StatelessWidget {
   const FeedPage({super.key});
@@ -89,7 +89,10 @@ class FeedPage extends StatelessWidget {
       slivers: [
         SliverList.builder(
           itemCount: 60,
-          itemBuilder: (_, i) => ListTile(title: Text('item $i')),
+          itemBuilder: (_, i) => SizedBox(
+            height: 56,
+            child: Center(child: Text('item $i')),
+          ),
         ),
       ],
     );

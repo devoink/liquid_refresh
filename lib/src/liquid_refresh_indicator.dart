@@ -3,7 +3,7 @@ import "dart:ui" show PointerDeviceKind;
 
 import "package:flutter/foundation.dart";
 import "package:flutter/services.dart";
-import "package:material_ui/material_ui.dart";
+import "package:flutter/widgets.dart";
 
 import "liquid_refresh_config.dart";
 import "liquid_refresh_geometry.dart";
