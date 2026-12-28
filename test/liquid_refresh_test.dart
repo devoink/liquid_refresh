@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:ui" show PointerDeviceKind;
 
 import "package:liquid_refresh/liquid_refresh.dart";
 import "package:liquid_refresh/src/liquid_refresh_geometry.dart";
@@ -271,7 +272,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  test("独立水滴直径 40，顶部三角余液宽度减半且居中", () {
+  test("独立水滴默认直径 40，顶部三角余液宽度减半且居中", () {
     const config = LiquidRefreshConfig();
     const width = 390.0;
     expect(config.effectiveBulbRadius * 2, closeTo(40, 0.01));
@@ -395,7 +396,7 @@ void main() {
 
   test("细颈拉长只增加下拉细颈高度，不改变水滴直径与顶部宽度", () {
     const config = LiquidRefreshConfig();
-    const baseConfig = LiquidRefreshConfig(neckStretch: 1.0);
+    const baseConfig = LiquidRefreshConfig(neckExtraLength: 0.0);
     const width = 390.0;
     const gap = 70.0;
     LiquidPose poseOf(LiquidRefreshConfig cfg) => computeLiquidPose(
@@ -412,11 +413,66 @@ void main() {
     final base = poseOf(baseConfig);
     expect(stretched.connected, isTrue);
     expect(base.connected, isTrue);
-    // 默认细颈拉长倍率下，水滴被吊得更低，细颈区域更长。
-    expect(stretched.dropCenterY - base.dropCenterY, greaterThan(8.0));
+    // 默认细颈拉长距离下，水滴被吊得更低，细颈区域更长
+    // （越接近阈值进度越完整，分离瞬间的精确值由下一条测试校验）。
+    expect(
+      stretched.dropCenterY - base.dropCenterY,
+      greaterThan(config.neckExtraLength * 0.5),
+    );
     // 水滴半径与顶部三角宽度保持一致。
     expect(stretched.dropRadius, closeTo(base.dropRadius, 0.01));
     expect(stretched.topHalfWidth, closeTo(base.topHalfWidth, 0.01));
+  });
+
+  test("细颈拉长距离为像素值：分离瞬间额外下探距离等于 neckExtraLength", () {
+    const width = 390.0;
+    const extra = 12.0;
+    LiquidPose detachPose(LiquidRefreshConfig cfg) => computeLiquidPose(
+      phase: LiquidRefreshPhase.idle,
+      gap: const LiquidRefreshConfig().triggerThreshold,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: 0,
+      width: width,
+      config: cfg,
+    );
+
+    final stretched = detachPose(
+      const LiquidRefreshConfig(neckExtraLength: extra),
+    );
+    final base = detachPose(const LiquidRefreshConfig(neckExtraLength: 0));
+    expect(stretched.connected, isFalse);
+    expect(stretched.dropCenterY - base.dropCenterY, closeTo(extra, 0.05));
+    expect(stretched.dropRadius, closeTo(base.dropRadius, 0.01));
+    expect(stretched.topHalfWidth, closeTo(base.topHalfWidth, 0.01));
+  });
+
+  test("单独调整水滴半径时整颗水滴（圆球 + 细颈 + 下探距离）等比缩放", () {
+    const width = 390.0;
+    const gap = 70.0;
+    LiquidPose poseOf(double bulbRadius) => computeLiquidPose(
+      phase: LiquidRefreshPhase.idle,
+      gap: gap,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: 0,
+      width: width,
+      // 关闭固定像素的细颈额外拉长，检验纯比例缩放关系。
+      config: LiquidRefreshConfig(bulbRadius: bulbRadius, neckExtraLength: 0),
+    );
+
+    final small = poseOf(8.0);
+    final large = poseOf(16.0);
+    expect(small.connected, isTrue);
+    expect(large.connected, isTrue);
+    // 圆球半径、水滴下探位置与细颈宽度随 bulbRadius 同比例放大。
+    expect(large.dropRadius, closeTo(small.dropRadius * 2.0, 0.05));
+    expect(large.dropCenterY, closeTo(small.dropCenterY * 2.0, 0.2));
+    final smallNeck = _minNeckFullWidth(small);
+    final largeNeck = _minNeckFullWidth(large);
+    expect(largeNeck, closeTo(smallNeck * 2.0, 0.1));
+    // 顶部液面宽度仍由 topWidthScale 独立控制。
+    expect(large.topHalfWidth, closeTo(small.topHalfWidth, 0.01));
   });
 
   test("刷新结束水滴通过融合轮廓重新并入顶部再收回", () {
@@ -570,7 +626,7 @@ void main() {
       width: tester.view.physicalSize.width / tester.view.devicePixelRatio,
       config: fastConfig,
     );
-    expect(expectedHold, greaterThan(fastConfig.triggerThreshold));
+    expect(expectedHold, greaterThan(fastConfig.effectiveBulbRadius * 2));
     expect(heldPixels, closeTo(-expectedHold, 2));
 
     completer.complete();
@@ -625,7 +681,7 @@ void main() {
     // 等占位弹簧停稳在刷新组件下方。
     await tester.pump(const Duration(milliseconds: 700));
     final held = scrollPosition(tester).pixels;
-    expect(held, lessThan(-fastConfig.triggerThreshold));
+    expect(held, lessThan(-fastConfig.triggerThreshold * 0.5));
 
     // 刷新中再次下拉：顶部越界被物理层锁住，列表位置保持不变。
     final drag = await tester.startGesture(tester.getCenter(scrollView()));
@@ -687,6 +743,49 @@ void main() {
     expect(wide.dropCenterY - phone.dropCenterY, lessThan(8.0));
   });
 
+  test("顶部液面宽度可通过 topWidthScale 配置", () {
+    const width = 390.0;
+    LiquidPose settled(LiquidRefreshConfig cfg) => computeLiquidPose(
+      phase: LiquidRefreshPhase.refreshing,
+      gap: 0,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: 0,
+      width: width,
+      config: cfg,
+    );
+
+    // 默认 0.5：半宽 = (390 / 2 + 20) * 0.5 = 107.5。
+    final normal = settled(const LiquidRefreshConfig());
+    expect(normal.topHalfWidth, closeTo(107.5, 0.01));
+    expect(normal.residualCurveHalfWidth, closeTo(107.5, 0.01));
+
+    // 1.0 横贯屏幕：半宽 = 390 / 2 + 20 = 215。
+    final full = settled(const LiquidRefreshConfig(topWidthScale: 1.0));
+    expect(full.topHalfWidth, closeTo(215, 0.01));
+    expect(
+      buildResidualCapPath(width: width, pose: full).getBounds().width,
+      closeTo(430, 0.5),
+    );
+
+    // 0.3 收窄顶部液面。
+    final narrow = settled(const LiquidRefreshConfig(topWidthScale: 0.3));
+    expect(narrow.topHalfWidth, closeTo(215 * 0.3, 0.01));
+    expect(narrow.residualCurveHalfWidth, closeTo(215 * 0.3, 0.01));
+
+    // 下拉阶段顶部宽度同步生效，越界值被限制在 0.1 ~ 1.0。
+    final pulling = computeLiquidPose(
+      phase: LiquidRefreshPhase.idle,
+      gap: 60,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: 0,
+      width: width,
+      config: const LiquidRefreshConfig(topWidthScale: 2.0),
+    );
+    expect(pulling.topHalfWidth, closeTo(215, 0.01));
+  });
+
   test("超过阈值后水滴继续下探的幅度收敛在一个水滴半径内", () {
     const config = LiquidRefreshConfig();
     LiquidPose pose(double gap) => computeLiquidPose(
@@ -708,4 +807,113 @@ void main() {
       lessThan(config.effectiveBulbRadius),
     );
   });
+
+  testWidgets("鼠标按住往下拖可以触发下拉刷新", (tester) async {
+    var refreshes = 0;
+    final phases = await pumpIndicator(
+      tester,
+      onRefresh: () async {
+        refreshes++;
+        return LiquidRefreshResult.success;
+      },
+    );
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(scrollView()),
+      kind: PointerDeviceKind.mouse,
+    );
+    await gesture.moveBy(const Offset(0, 360));
+    await tester.pump();
+    expect(refreshes, 0);
+    final body =
+        tester
+                .widget<CustomPaint>(
+                  find.byWidgetPredicate(
+                    (w) => w is CustomPaint && w.painter is LiquidBodyPainter,
+                  ),
+                )
+                .painter!
+            as LiquidBodyPainter;
+    expect(body.gap.value, greaterThan(0));
+
+    await gesture.up();
+    await tester.pump();
+    expect(refreshes, 1);
+    expect(phases, contains(LiquidRefreshPhase.detaching));
+
+    await tester.pumpAndSettle();
+    expect(
+      phases,
+      containsAllInOrder([
+        LiquidRefreshPhase.detaching,
+        LiquidRefreshPhase.refreshing,
+        LiquidRefreshPhase.success,
+        LiquidRefreshPhase.returning,
+        LiquidRefreshPhase.idle,
+      ]),
+    );
+    expect(scrollPosition(tester).pixels, 0);
+  });
+
+  testWidgets("触摸板双指下拉松手可以触发下拉刷新", (tester) async {
+    var refreshes = 0;
+    final phases = await pumpIndicator(
+      tester,
+      onRefresh: () async {
+        refreshes++;
+        return LiquidRefreshResult.success;
+      },
+    );
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(scrollView()),
+      kind: PointerDeviceKind.trackpad,
+    );
+    await gesture.moveBy(const Offset(0, 360));
+    await tester.pump();
+    expect(refreshes, 0);
+    final body =
+        tester
+                .widget<CustomPaint>(
+                  find.byWidgetPredicate(
+                    (w) => w is CustomPaint && w.painter is LiquidBodyPainter,
+                  ),
+                )
+                .painter!
+            as LiquidBodyPainter;
+    expect(body.gap.value, greaterThan(0));
+
+    await gesture.up();
+    await tester.pump();
+    expect(refreshes, 1);
+    expect(phases, contains(LiquidRefreshPhase.detaching));
+
+    await tester.pumpAndSettle();
+    expect(
+      phases,
+      containsAllInOrder([
+        LiquidRefreshPhase.detaching,
+        LiquidRefreshPhase.refreshing,
+        LiquidRefreshPhase.success,
+        LiquidRefreshPhase.returning,
+        LiquidRefreshPhase.idle,
+      ]),
+    );
+    expect(scrollPosition(tester).pixels, 0);
+  });
+}
+
+/// 相连轮廓中水滴上方细颈的最窄全宽（用于校验比例缩放）。
+double _minNeckFullWidth(LiquidPose pose) {
+  final half = pose.halfPoints;
+  expect(half, isNotNull);
+  expect(half!.length, greaterThan(4));
+  var minWidth = double.infinity;
+  for (final pt in half) {
+    if (pt.dy > 5 && pt.dy < pose.dropCenterY) {
+      final width = -pt.dx * 2;
+      if (width < minWidth) minWidth = width;
+    }
+  }
+  return minWidth;
 }

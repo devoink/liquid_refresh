@@ -1,4 +1,5 @@
 import "dart:math" as math;
+import "dart:ui" show PointerDeviceKind;
 
 import "package:flutter/foundation.dart";
 import "package:flutter/services.dart";
@@ -561,6 +562,14 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
     final config = widget.config;
     final textDirection = Directionality.of(context);
     final decoration = widget.overscrollDecoration;
+    // 桌面端默认的滚动行为不接受鼠标拖拽；这里补充 mouse 设备，
+    // 让「按住鼠标往下拖」与触屏 / 触摸板一样可以驱动下拉刷新。
+    final inheritedBehavior = ScrollConfiguration.of(context);
+    final dragDevices = <PointerDeviceKind>{
+      ...inheritedBehavior.dragDevices,
+      PointerDeviceKind.mouse,
+    };
+    final scrollBehavior = inheritedBehavior.copyWith(dragDevices: dragDevices);
     // 重建时释放旧文案 painter 的 TextPainter 缓存，再创建新的缓存实例。
     _labelPainter?.disposeCachedTextPainter();
     _labelPainter = LiquidLabelPainter(
@@ -596,13 +605,19 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
         Listener(
           onPointerUp: (_) => _finishPull(),
           onPointerCancel: (_) => _finishPull(cancel: true),
+          // 触控板双指手势抬起时发出的是 PointerPanZoomEndEvent，而不是
+          // PointerUpEvent；不监听它会导致下拉后松手无法结算刷新。
+          onPointerPanZoomEnd: (_) => _finishPull(),
           child: NotificationListener<ScrollNotification>(
             onNotification: _onScroll,
-            child: CustomScrollView(
-              controller: _scroll,
-              physics: widget.physics ?? _physics,
-              scrollCacheExtent: widget.scrollCacheExtent,
-              slivers: widget.slivers,
+            child: ScrollConfiguration(
+              behavior: scrollBehavior,
+              child: CustomScrollView(
+                controller: _scroll,
+                physics: widget.physics ?? _physics,
+                scrollCacheExtent: widget.scrollCacheExtent,
+                slivers: widget.slivers,
+              ),
             ),
           ),
         ),

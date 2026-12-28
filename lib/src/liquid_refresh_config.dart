@@ -84,14 +84,14 @@ class LiquidRefreshConfig {
     this.triggerThreshold = kLiquidRefreshTrigger,
     this.maxPullDistance = 170.0,
     this.damping = 0.95,
-    // 水滴直径 = 2 * bulbRadius * scale = 40px。
-    this.scale = 40.0 / 112.0,
-    this.bulbRadius = 56.0,
-    this.neckStretch = 2.0,
+    // 水滴直径 = 2 * bulbRadius = 40px，作为默认基准尺寸。
+    this.bulbRadius = 20.0,
+    this.neckExtraLength = 8.0,
+    this.topWidthScale = 0.5,
     this.topOverhang = 20.0,
     this.topOverflowY = 24.0,
-    this.restFlankY = 28.0,
-    this.settleGap = 54.0,
+    this.restFlankY = 4.0,
+    this.settleGap = 8.0,
     this.settleCenterY,
     this.detachDuration = const Duration(milliseconds: 480),
     this.returnDuration = const Duration(milliseconds: 560),
@@ -116,17 +116,19 @@ class LiquidRefreshConfig {
   /// 阻尼系数：实际视觉拉伸 = 越界距离 × damping，并受 [maxPullDistance] 限制。
   final double damping;
 
-  /// 整体视觉缩放系数，同时作用于水滴、细颈高度与顶部弧形深度。
-  /// 窄屏下顶部横向随屏幕宽度变化；平板 / 桌面等更宽窗口下几何按 420 的
-  /// 基准宽度收敛并居中，保持与手机一致的细颈比例和水滴分离距离。
-  final double scale;
-
-  /// 底部圆形凸起/独立水滴的基准半径（实际尺寸乘以 [scale]）。
+  /// 底部圆形凸起 / 独立水滴的半径（逻辑像素，默认 20 → 直径 40px）。
+  /// 细颈宽度、下探行程等水滴区域的几何比例会随该值等比缩放，
+  /// 调整它相当于调整水滴整体尺寸；顶部液面宽度仍由 [topWidthScale] 独立控制。
   final double bulbRadius;
 
-  /// 下拉阶段细颈 / 吊滴的纵向拉伸倍率，只拉长细颈区域高度，
-  /// 不改变水滴直径与顶部三角宽度。默认 2.0，允许下拉时细颈更长。
-  final double neckStretch;
+  /// 细颈额外拉长距离（逻辑像素，默认 8px）。
+  /// 指下拉到触发阈值、水滴即将分离时，细颈使水滴中心比基准形态额外下探的
+  /// 像素距离；它只拉长细颈区域，不改变水滴直径与顶部三角宽度。
+  final double neckExtraLength;
+
+  /// 顶部液态主体 / 顶部残液的横向宽度比例（相对基准宽度展开后的总宽）。
+  /// 1.0 表示横贯屏幕（含 [topOverhang]），默认 0.5 即缩小一半居中。
+  final double topWidthScale;
 
   /// 顶部液态主体超出屏幕左右两侧的宽度，保证顶边与屏幕两侧自然衔接。
   final double topOverhang;
@@ -134,13 +136,13 @@ class LiquidRefreshConfig {
   /// 顶部液态主体向视口上方延伸的缓冲高度，避免顶边出现缝隙。
   final double topOverflowY;
 
-  /// 分离后顶部残液浅弧在中央的深度。
+  /// 分离后顶部残液浅弧在中央的深度（逻辑像素，默认 4px）。
   final double restFlankY;
 
-  /// 独立水滴顶部与顶部残液最低点之间的留白。
+  /// 独立水滴顶部与顶部残液最低点之间的留白（逻辑像素）。
   final double settleGap;
 
-  /// 独立水滴悬浮时的圆心高度；为空时自动对齐阈值分离瞬间的水滴位置。
+  /// 独立水滴悬浮时的圆心高度（逻辑像素）；为空时自动对齐阈值分离瞬间的水滴位置。
   final double? settleCenterY;
 
   /// 连接处收窄并分离的动画时长。
@@ -179,26 +181,32 @@ class LiquidRefreshConfig {
   /// 纯色配色。
   final LiquidRefreshStyle style;
 
-  /// 缩放后的水滴半径。
-  double get effectiveBulbRadius => bulbRadius * scale;
+  /// 实际水滴半径（直接使用 [bulbRadius]）。
+  double get effectiveBulbRadius => bulbRadius;
 
-  /// 缩放后的顶部残液浅弧深度。
-  double get effectiveRestFlankY => restFlankY * scale;
+  /// 限制后的细颈额外拉长距离：不能为负，过大会破坏水滴比例。
+  double get effectiveNeckExtraLength => neckExtraLength.clamp(0.0, 120.0);
 
-  /// 缩放后的独立水滴悬浮圆心高度（显式指定或默认配置下的估算值）。
+  /// 实际顶部残液浅弧深度（直接使用 [restFlankY]）。
+  double get effectiveRestFlankY => restFlankY;
+
+  /// 独立水滴悬浮圆心高度（显式指定或默认配置下的估算值）。
   double get effectiveSettleCenterY =>
-      (settleCenterY ?? (restFlankY + settleGap + bulbRadius)) * scale;
+      settleCenterY ?? (restFlankY + settleGap + bulbRadius);
 
   /// 视觉映射后的触发距离。
   double get effectiveTriggerDistance => triggerThreshold * damping;
+
+  /// 限制后的顶部宽度比例：至少保留可见细颈，最多横贯屏幕。
+  double get effectiveTopWidthScale => topWidthScale.clamp(0.1, 1.0);
 
   LiquidRefreshConfig copyWith({
     double? triggerThreshold,
     double? maxPullDistance,
     double? damping,
-    double? scale,
     double? bulbRadius,
-    double? neckStretch,
+    double? neckExtraLength,
+    double? topWidthScale,
     double? topOverhang,
     double? topOverflowY,
     double? restFlankY,
@@ -221,9 +229,9 @@ class LiquidRefreshConfig {
       triggerThreshold: triggerThreshold ?? this.triggerThreshold,
       maxPullDistance: maxPullDistance ?? this.maxPullDistance,
       damping: damping ?? this.damping,
-      scale: scale ?? this.scale,
       bulbRadius: bulbRadius ?? this.bulbRadius,
-      neckStretch: neckStretch ?? this.neckStretch,
+      neckExtraLength: neckExtraLength ?? this.neckExtraLength,
+      topWidthScale: topWidthScale ?? this.topWidthScale,
       topOverhang: topOverhang ?? this.topOverhang,
       topOverflowY: topOverflowY ?? this.topOverflowY,
       restFlankY: restFlankY ?? this.restFlankY,
@@ -252,9 +260,9 @@ class LiquidRefreshConfig {
             other.triggerThreshold == triggerThreshold &&
             other.maxPullDistance == maxPullDistance &&
             other.damping == damping &&
-            other.scale == scale &&
             other.bulbRadius == bulbRadius &&
-            other.neckStretch == neckStretch &&
+            other.neckExtraLength == neckExtraLength &&
+            other.topWidthScale == topWidthScale &&
             other.topOverhang == topOverhang &&
             other.topOverflowY == topOverflowY &&
             other.restFlankY == restFlankY &&
@@ -279,9 +287,9 @@ class LiquidRefreshConfig {
     triggerThreshold,
     maxPullDistance,
     damping,
-    scale,
     bulbRadius,
-    neckStretch,
+    neckExtraLength,
+    topWidthScale,
     topOverhang,
     topOverflowY,
     restFlankY,

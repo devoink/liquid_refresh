@@ -1,11 +1,11 @@
 {
-    "name": "liquid_refresh_example",
-    "short_name": "liquid_refresh_example",
+    "name": "Liquid Refresh Demo",
+    "short_name": "Liquid Refresh",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F5F7FB",
+    "theme_color": "#1677FF",
+    "description": "液态水滴融合风格的 Flutter 下拉刷新组件在线演示。",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

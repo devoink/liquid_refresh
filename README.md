@@ -95,11 +95,11 @@ LiquidRefreshConfig(
   triggerThreshold: 84,
   maxPullDistance: 170,
   damping: 0.95,
-  scale: 40 / 112,          // 水滴直径 = 2 * bulbRadius * scale = 40px
-  bulbRadius: 56,
-  neckStretch: 2.0,         // 细颈纵向拉伸倍率
-  restFlankY: 28,
-  settleGap: 54,
+  bulbRadius: 20,           // 水滴半径（px，默认直径 40px；细颈/下探比例随其等比缩放）
+  neckExtraLength: 8,       // 细颈额外拉长距离（px，分离时水滴额外下探的像素）
+  topWidthScale: 0.5,       // 顶部液态主体 / 残液浅弧宽度比例（1.0 横贯屏幕）
+  restFlankY: 4,
+  settleGap: 8,
   settleCenterY: null,      // 为空时自动对齐阈值分离瞬间的水滴位置
   detachDuration: Duration(milliseconds: 480),
   returnDuration: Duration(milliseconds: 560),
@@ -154,6 +154,8 @@ flutter run -d chrome  # 浏览器
 
 示例页支持 macOS / Android / Web，提供长列表 / 短列表 / 空列表场景，以及参数设置面板，可实时调整阈值、阻尼、尺寸、配色和结果类型。
 
+在线体验（GitHub Pages）：<https://devoink.github.io/liquid_refresh/>
+
 ## 本地开发与测试
 
 ```bash
@@ -166,7 +168,7 @@ flutter pub get
 flutter test
 ```
 
-CI（GitHub Actions）会自动运行 `flutter analyze`、`dart format` 检查、包测试与示例测试。
+CI（GitHub Actions）会自动运行 `flutter analyze`、`dart format` 检查、包测试与示例测试；推送到 `main` 后还会自动构建并发布 Web 示例到 GitHub Pages。
 
 ## 许可证
 

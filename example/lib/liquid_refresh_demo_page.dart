@@ -198,18 +198,6 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
                         const SizedBox(height: 18),
                         _sectionTitle("几何与物理"),
                         _DemoSlider(
-                          label: "整体缩放",
-                          valueText: "${(_config.scale * 100).round()}%",
-                          value: _config.scale,
-                          min: 0.3,
-                          max: 1.1,
-                          divisions: 16,
-                          accent: _accent,
-                          onChanged: (v) => apply(
-                            _config.copyWith(scale: (v * 100).round() / 100),
-                          ),
-                        ),
-                        _DemoSlider(
                           label: "触发阈值",
                           valueText: "${_config.triggerThreshold.round()} px",
                           value: _config.triggerThreshold,
@@ -251,12 +239,11 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
                         ),
                         _DemoSlider(
                           label: "水滴半径",
-                          valueText:
-                              "${_config.effectiveBulbRadius.round()} px",
+                          valueText: "${_config.bulbRadius.round()} px",
                           value: _config.bulbRadius,
-                          min: 24,
-                          max: 72,
-                          divisions: 16,
+                          min: 4,
+                          max: 40,
+                          divisions: 36,
                           accent: _accent,
                           onChanged: (v) => apply(
                             _config.copyWith(bulbRadius: v.roundToDouble()),
@@ -264,16 +251,30 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
                         ),
                         _DemoSlider(
                           label: "细颈拉长",
-                          valueText:
-                              "×${_config.neckStretch.toStringAsFixed(1)}",
-                          value: _config.neckStretch,
-                          min: 1.0,
-                          max: 3.0,
-                          divisions: 20,
+                          valueText: "${_config.neckExtraLength.round()} px",
+                          value: _config.neckExtraLength,
+                          min: 0,
+                          max: 30,
+                          divisions: 30,
                           accent: _accent,
                           onChanged: (v) => apply(
                             _config.copyWith(
-                              neckStretch: (v * 10).round() / 10,
+                              neckExtraLength: v.roundToDouble(),
+                            ),
+                          ),
+                        ),
+                        _DemoSlider(
+                          label: "顶部液面宽度",
+                          valueText:
+                              "${(_config.topWidthScale * 100).round()}%",
+                          value: _config.topWidthScale,
+                          min: 0.2,
+                          max: 1.0,
+                          divisions: 16,
+                          accent: _accent,
+                          onChanged: (v) => apply(
+                            _config.copyWith(
+                              topWidthScale: (v * 20).round() / 20,
                             ),
                           ),
                         ),
@@ -281,9 +282,9 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
                           label: "残液弧深",
                           valueText: "${_config.restFlankY.round()} px",
                           value: _config.restFlankY,
-                          min: 12,
-                          max: 56,
-                          divisions: 22,
+                          min: 1,
+                          max: 12,
+                          divisions: 11,
                           accent: _accent,
                           onChanged: (v) => apply(
                             _config.copyWith(restFlankY: v.roundToDouble()),

@@ -25,27 +25,56 @@ const double _kPinchStartProgress = 0.70;
 const double _kReturnApproachEnd = 0.22;
 const double _kReturnFuseEnd = 0.78;
 
-/// 顶部液态主体 / 三角余液的横向宽度相对默认（横贯屏幕）的比例。
-/// 当前缩小一半，让顶部三角区域的宽度减半并居中。
-const double _kTopWidthScale = 0.5;
-
 /// 几何基准宽度上限：手机等窄屏按真实宽度等比缩放；平板 / 桌面等更宽的
 /// 窗口下几何仍按该宽度计算并居中，避免细颈长度、水滴分离距离随窗口宽度
 /// 一起放大，导致宽屏出现拐点与水滴离顶部过远。
 const double _kDesignMaxWidth = 420.0;
 
+/// 参考稿 136 viewBox 中的水滴基准半径（参考稿尺寸）。
+/// 细颈宽度、纵向行程等内部几何比例都按 `bulbRadius / _kReferenceBulbRadius`
+/// 与水滴半径等比缩放，保证只调整 [LiquidRefreshConfig.bulbRadius] 时
+/// 整颗水滴（细颈 + 圆球）保持同一形态比例，而不是只放大圆球。
+const double _kReferenceBulbRadius = 56.0;
+
 /// 超过阈值后的额外下探衰减系数：收敛松手前水滴继续远离顶部的幅度。
 const double _kOverPullDropFactor = 0.5;
+
+/// 刚好到达分离阈值时 shrink 的固定值（1 - 0.18）。
+const double _kDetachShrink = 0.82;
+
+/// 分离瞬间「额外拉伸倍率 → 水滴中心下探距离」的系数：
+/// 细颈项 (5 + 16)k 与圆心项 10k，合计 31k。
+const double _kNeckDetachKFactor = 31.0;
+
+/// 由水滴半径推出的内部几何比例（与参考稿 scale 含义一致）：
+/// 默认 bulbRadius=20 时等于 40/112，与参考稿 40px 水滴尺寸一致。
+double _geometryBaseScale(LiquidRefreshConfig cfg) {
+  return cfg.effectiveBulbRadius / _kReferenceBulbRadius;
+}
+
+/// 将配置的细颈额外拉长像素距离换算为相对基准（1.0 = 无额外拉长）的倍率，
+/// 使分离瞬间细颈额外下探的距离正好等于 [LiquidRefreshConfig.neckExtraLength]。
+double _neckStretchOf(double width, LiquidRefreshConfig cfg) {
+  final detachK =
+      _geometryWidth(width) *
+      0.84 /
+      136.0 *
+      _geometryBaseScale(cfg) *
+      _kDetachShrink;
+  final extra = cfg.effectiveNeckExtraLength;
+  if (detachK <= 1e-6) return 1.0;
+  return 1.0 + extra / (_kNeckDetachKFactor * detachK);
+}
 
 /// 参与几何计算的基准宽度（实际绘制宽度仍由调用方决定，用于水平居中）。
 double _geometryWidth(double width) {
   return math.min(width, _kDesignMaxWidth);
 }
 
-/// 顶部液态主体半宽（屏幕中心到左右边缘，含 overhang）。
+/// 顶部液态主体半宽（由 [LiquidRefreshConfig.topWidthScale] 控制相对展开宽度）。
 double _topHalfWidth(double width, LiquidRefreshConfig cfg) {
   final designWidth = _geometryWidth(width);
-  return (designWidth / 2.0 + cfg.topOverhang) * _kTopWidthScale;
+  return (designWidth / 2.0 + cfg.topOverhang) * cfg.effectiveTopWidthScale;
 }
 
 /// 一帧液态轮廓的完整几何描述，由真实下拉距离与阶段动画实时求出。
@@ -374,11 +403,11 @@ _HangParams _hangingParams({
   final squeeze = _smooth(0.0, 1.0, p);
   final shrink = 1.0 - 0.18 * _smooth(0.25, 0.95, p);
   final topHalf = _topHalfWidth(width, cfg);
-  final baseK = _geometryWidth(width) * 0.84 / 136.0 * cfg.scale;
+  final baseK = _geometryWidth(width) * 0.84 / 136.0 * _geometryBaseScale(cfg);
   final k = baseK * grow * shrink;
   final aw = topHalf * grow;
 
-  // 水滴半径随 squeeze 从 0 长到缩放后的 bulbRadius。
+  // 水滴半径随 squeeze 从 0 长到 bulbRadius。
   final radius = cfg.effectiveBulbRadius * (2.0 + 26.0 * squeeze) / 28.0;
   final delta = 0.58 * _smooth(0.25, 0.80, squeeze);
 
@@ -386,9 +415,9 @@ _HangParams _hangingParams({
   final n =
       (15.0 * k * (1.0 - 0.15 * squeeze) * remaining + 0.6 * tau * k) *
       (1.0 - 0.12 * overT);
-  // 细颈纵向可拉伸倍率：仅放大颈部与吊滴的纵向行程，
+  // 细颈额外拉长距离换算出的倍率：仅放大颈部与吊滴的纵向行程，
   // 水滴半径、颈部宽度与顶部宽度保持不变。
-  final neckStretch = cfg.neckStretch.clamp(1.0, 3.0);
+  final neckStretch = _neckStretchOf(width, cfg);
   final baseYn = _svgDy * k;
   final neckExtra =
       ((5.0 * squeeze + 16.0 * tau) * k + 0.25 * radius * (1.0 - tau)) *
@@ -419,7 +448,7 @@ _HangParams _hangingParams({
 /// 与下拉到达阈值瞬间的分离水滴位置完全对齐，保证分离与回收衔接无跳变。
 double _resolveSettleCenterY(double width, LiquidRefreshConfig cfg) {
   if (cfg.settleCenterY != null) {
-    return cfg.settleCenterY! * cfg.scale;
+    return cfg.settleCenterY!;
   }
   return _hangingParams(
     width: width,
@@ -680,7 +709,9 @@ LiquidPose _returnPose(double width, double progress, LiquidRefreshConfig cfg) {
     progressOverride: 0.0,
   );
   final halfPoints = _traceHangingHalf(params);
-  final travel = restDepth + 2.0;
+  // 收回行程需同时覆盖残液浅弧深度与相连轮廓的弧底，确保末尾完全移出视口。
+  final capBottom = _svgBottom * params.k;
+  final travel = math.max(restDepth, capBottom) + 2.0;
   final translateY = -Curves.easeInCubic.transform(q) * travel;
   return LiquidPose(
     visible: true,
