@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="assets/logo.png" alt="liquid_refresh logo" width="180" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/header-light.png" />
+    <img src="assets/header-light.png" alt="liquid_refresh — 液态水滴融合风格的 Flutter 下拉刷新组件" width="520" />
+  </picture>
 </p>
-
-<h1 align="center">liquid_refresh</h1>
-
-<p align="center">液态水滴融合风格的 Flutter 下拉刷新组件（Liquid Pull-to-Refresh）。</p>
 
 <p align="center">
   <a href="https://github.com/devoink/liquid_refresh/actions/workflows/ci.yml">
