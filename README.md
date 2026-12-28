@@ -3,24 +3,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/devoink/liquid_refresh/actions/workflows/ci.yml">
-    <img src="https://github.com/devoink/liquid_refresh/actions/workflows/ci.yml/badge.svg" alt="CI" />
-  </a>
-  <a href="https://github.com/devoink/liquid_refresh/actions/workflows/deploy-web.yml">
-    <img src="https://github.com/devoink/liquid_refresh/actions/workflows/deploy-web.yml/badge.svg" alt="Deploy Web Example" />
-  </a>
-  <a href="https://devoink.github.io/liquid_refresh/">
-    <img src="https://img.shields.io/badge/demo-GitHub%20Pages-399BFD?logo=githubpages&logoColor=white" alt="Live Demo" />
-  </a>
-  <a href="https://flutter.dev">
-    <img src="https://img.shields.io/badge/Flutter-%3E%3D3.47-02569B?logo=flutter&logoColor=white" alt="Flutter >= 3.47" />
-  </a>
-  <a href="https://dart.dev">
-    <img src="https://img.shields.io/badge/Dart-%5E3.13-0175C2?logo=dart&logoColor=white" alt="Dart ^3.13" />
-  </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/license-MIT-22C55E" alt="MIT License" />
-  </a>
+  <a href="https://github.com/devoink/liquid_refresh/actions/workflows/ci.yml"><img src="https://github.com/devoink/liquid_refresh/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/devoink/liquid_refresh/actions/workflows/deploy-web.yml"><img src="https://github.com/devoink/liquid_refresh/actions/workflows/deploy-web.yml/badge.svg" alt="Deploy Web Example" /></a>
+  <a href="https://devoink.github.io/liquid_refresh/"><img src="https://img.shields.io/badge/demo-GitHub%20Pages-399BFD?logo=githubpages&logoColor=white" alt="Live Demo" /></a>
+  <a href="https://flutter.dev"><img src="https://img.shields.io/badge/Flutter-%3E%3D3.47-02569B?logo=flutter&logoColor=white" alt="Flutter >= 3.47" /></a>
+  <a href="https://dart.dev"><img src="https://img.shields.io/badge/Dart-%5E3.13-0175C2?logo=dart&logoColor=white" alt="Dart ^3.13" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E" alt="MIT License" /></a>
 </p>
 
 顶部液面与圆形水滴通过连续曲率轮廓连接，下拉时拉出细颈、到达阈值后水滴分离并在水滴内展示图标，刷新结束后通过细颈重新融合并收回顶部。纯色填充，无渐变、无阴影。
