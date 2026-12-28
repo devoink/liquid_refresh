@@ -1,9 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/header-light.png" />
-    <img src="assets/header-light.png" alt="liquid_refresh — 液态水滴融合风格的 Flutter 下拉刷新组件" width="520" />
-  </picture>
+  <img src="assets/header.png" alt="Liquid Refresh — 液态水滴融合风格的 Flutter 下拉刷新组件" width="540" />
 </p>
 
 <p align="center">
