@@ -10,7 +10,10 @@ void main() {
 
     expect(find.text("Liquid Pull-to-Refresh"), findsOneWidget);
     expect(find.byType(LiquidRefreshIndicator), findsOneWidget);
-    expect(find.byKey(const ValueKey<String>("liquid-demo-item-1")), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>("liquid-demo-item-1")),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byIcon(Icons.tune));
     await tester.pumpAndSettle();

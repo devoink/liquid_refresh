@@ -39,10 +39,7 @@ enum LiquidRefreshPhase {
 /// 液态指示器的纯色配色参数。
 @immutable
 class LiquidRefreshStyle {
-  const LiquidRefreshStyle({
-    required this.color,
-    required this.iconColor,
-  });
+  const LiquidRefreshStyle({required this.color, required this.iconColor});
 
   /// 液态主体与水滴统一使用的纯色。
   final Color color;
@@ -279,28 +276,28 @@ class LiquidRefreshConfig {
 
   @override
   int get hashCode => Object.hashAll([
-        triggerThreshold,
-        maxPullDistance,
-        damping,
-        scale,
-        bulbRadius,
-        neckStretch,
-        topOverhang,
-        topOverflowY,
-        restFlankY,
-        settleGap,
-        settleCenterY,
-        detachDuration,
-        returnDuration,
-        cancelReturnDuration,
-        holdReleaseDuration,
-        refreshIconPeriod,
-        minimumRefreshDuration,
-        successDuration,
-        failureDuration,
-        showResultIcons,
-        enableHaptics,
-        indicatorHeight,
-        style,
-      ]);
+    triggerThreshold,
+    maxPullDistance,
+    damping,
+    scale,
+    bulbRadius,
+    neckStretch,
+    topOverhang,
+    topOverflowY,
+    restFlankY,
+    settleGap,
+    settleCenterY,
+    detachDuration,
+    returnDuration,
+    cancelReturnDuration,
+    holdReleaseDuration,
+    refreshIconPeriod,
+    minimumRefreshDuration,
+    successDuration,
+    failureDuration,
+    showResultIcons,
+    enableHaptics,
+    indicatorHeight,
+    style,
+  ]);
 }

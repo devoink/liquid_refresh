@@ -161,7 +161,8 @@ double liquidRefreshHoldHeight({
   required LiquidRefreshConfig config,
 }) {
   final pose = _settledPose(width, config);
-  final labelBottom = pose.dropCenterY +
+  final labelBottom =
+      pose.dropCenterY +
       pose.dropRadius +
       kLiquidLabelGap +
       kLiquidLabelFontSize * kLiquidLabelLineHeight;
@@ -264,14 +265,16 @@ LiquidPose computeLiquidPose({
 
   final LiquidPose pose = switch (phase) {
     LiquidRefreshPhase.idle => _pullPose(gap, width, config),
-    LiquidRefreshPhase.detaching =>
-      _detachPose(startGap, detachProgress, width, config),
+    LiquidRefreshPhase.detaching => _detachPose(
+      startGap,
+      detachProgress,
+      width,
+      config,
+    ),
     LiquidRefreshPhase.refreshing ||
     LiquidRefreshPhase.success ||
-    LiquidRefreshPhase.failure =>
-      _settledPose(width, config),
-    LiquidRefreshPhase.returning =>
-      _returnPose(width, returnProgress, config),
+    LiquidRefreshPhase.failure => _settledPose(width, config),
+    LiquidRefreshPhase.returning => _returnPose(width, returnProgress, config),
   };
   _lastPoseMemo = _PoseMemo(
     phase: phase,
@@ -352,10 +355,13 @@ _HangParams _hangingParams({
   double? progressOverride,
 }) {
   final triggerVisual = math.max(1.0, cfg.effectiveTriggerDistance);
-  final visual =
-      math.min(math.max(0.0, rawGap) * cfg.damping, cfg.maxPullDistance);
-  final p =
-      progressOverride != null ? _clamp01(progressOverride) : _clamp01(visual / triggerVisual);
+  final visual = math.min(
+    math.max(0.0, rawGap) * cfg.damping,
+    cfg.maxPullDistance,
+  );
+  final p = progressOverride != null
+      ? _clamp01(progressOverride)
+      : _clamp01(visual / triggerVisual);
   final overSpan = math.max(1.0, cfg.maxPullDistance - triggerVisual);
   final overT = progressOverride != null
       ? 0.0
@@ -379,23 +385,19 @@ _HangParams _hangingParams({
   final remaining = math.pow(1.0 - tau, 0.7).toDouble();
   final n =
       (15.0 * k * (1.0 - 0.15 * squeeze) * remaining + 0.6 * tau * k) *
-          (1.0 - 0.12 * overT);
+      (1.0 - 0.12 * overT);
   // 细颈纵向可拉伸倍率：仅放大颈部与吊滴的纵向行程，
   // 水滴半径、颈部宽度与顶部宽度保持不变。
   final neckStretch = cfg.neckStretch.clamp(1.0, 3.0);
   final baseYn = _svgDy * k;
-  final neckExtra = ((5.0 * squeeze + 16.0 * tau) * k +
-          0.25 * radius * (1.0 - tau)) *
+  final neckExtra =
+      ((5.0 * squeeze + 16.0 * tau) * k + 0.25 * radius * (1.0 - tau)) *
       neckStretch;
   final overPull = overT * _kOverPullDropFactor;
   final yn = baseYn + neckExtra + 6.0 * k * overPull * neckStretch;
-  final yc = yn +
-      1.10 * radius +
-      (10.0 * k * tau + 10.0 * k * overPull) * neckStretch;
-  final pl = Offset(
-    -radius * math.cos(delta),
-    yc - radius * math.sin(delta),
-  );
+  final yc =
+      yn + 1.10 * radius + (10.0 * k * tau + 10.0 * k * overPull) * neckStretch;
+  final pl = Offset(-radius * math.cos(delta), yc - radius * math.sin(delta));
 
   return _HangParams(
     k: k,
@@ -450,7 +452,9 @@ LiquidPose _pullPose(double gap, double width, LiquidRefreshConfig cfg) {
   final triggerVisual = math.max(1.0, cfg.effectiveTriggerDistance);
   final visual = math.min(raw * cfg.damping, cfg.maxPullDistance);
   final p = _clamp01(visual / triggerVisual);
-  final tau = _clamp01((p - _kPinchStartProgress) / (1.0 - _kPinchStartProgress));
+  final tau = _clamp01(
+    (p - _kPinchStartProgress) / (1.0 - _kPinchStartProgress),
+  );
   final params = _hangingParams(width: width, cfg: cfg, rawGap: raw, tau: tau);
 
   // 到达阈值即分离：展示顶部余液 + 独立水滴，与松手后的分离动画首帧一致。
@@ -475,7 +479,8 @@ LiquidPose _pullPose(double gap, double width, LiquidRefreshConfig cfg) {
   }
 
   final halfPoints = _traceHangingHalf(params);
-  final visible = raw > 0.15 &&
+  final visible =
+      raw > 0.15 &&
       params.aw > 0.25 &&
       params.k > 0.05 &&
       halfPoints.length > 4;
@@ -520,40 +525,38 @@ LiquidPose _detachPose(
   final settleY = _resolveSettleCenterY(width, cfg);
 
   // 顶部余液：从断开瞬间较窄较浅的形态弹性铺开成浅弧。
-  final rebound = math.exp(-9.0 * 0.6 * qRaw) *
-      (1.0 - _smooth(0.70, 1.0, qRaw));
+  final rebound =
+      math.exp(-9.0 * 0.6 * qRaw) * (1.0 - _smooth(0.70, 1.0, qRaw));
   final restDepth = cfg.effectiveRestFlankY;
   final startDepth = _breakResidualDepth(split, cfg);
-  final startRatio =
-      restDepth < 1e-6 ? 1.0 : (startDepth / restDepth).toDouble();
+  final startRatio = restDepth < 1e-6
+      ? 1.0
+      : (startDepth / restDepth).toDouble();
   final osc = 0.75 + 0.25 * math.cos(10.0 * 0.6 * qRaw);
-  final residualDepth =
-      restDepth * (1.0 + (startRatio - 1.0) * rebound * osc);
+  final residualDepth = restDepth * (1.0 + (startRatio - 1.0) * rebound * osc);
   final fullHalf = _topHalfWidth(width, cfg);
   final startCurveScale = 0.92 * split.shrink;
-  final residualCurveHalf = fullHalf *
-      (1.0 - (1.0 - startCurveScale) * rebound);
+  final residualCurveHalf =
+      fullHalf * (1.0 - (1.0 - startCurveScale) * rebound);
 
   // 自由水滴：勒让德极坐标形变模拟表面张力回弹振荡（首帧无形变，避免跳变）。
   final wobbleEnv = _smooth(0.0, 0.12, qRaw);
   final damp = 1.0 - _smooth(0.45, 1.0, qRaw);
-  final a2 = 0.10 *
+  final a2 =
+      0.10 *
       wobbleEnv *
       math.exp(-3.0 * qRaw) *
       math.cos(2 * math.pi * 1.15 * qRaw) *
       damp;
-  final a3 = -0.12 *
+  final a3 =
+      -0.12 *
       wobbleEnv *
       math.exp(-6.0 * qRaw) *
       math.cos(2 * math.pi * 1.85 * qRaw) *
       damp;
   final norm = math.sqrt(1.0 + (a2 * a2 + a3 * a3) * 0.5);
   final dropR = (split.radius / norm).clamp(0.0, double.infinity);
-  final dropY = _lerp(
-    split.yc,
-    settleY,
-    Curves.easeOutCubic.transform(qRaw),
-  );
+  final dropY = _lerp(split.yc, settleY, Curves.easeOutCubic.transform(qRaw));
   // 拖拽阶段圆滴内已显示加载图标，分离瞬间保持可见不闪烁。
   const iconOpacity = 1.0;
 
@@ -668,8 +671,7 @@ LiquidPose _returnPose(double width, double progress, LiquidRefreshConfig cfg) {
   }
 
   // 第三阶段：融合完成后的浅弧整体向上收回顶部，直到完全离开视口。
-  final q =
-      ((r - _kReturnFuseEnd) / (1.0 - _kReturnFuseEnd)).clamp(0.0, 1.0);
+  final q = ((r - _kReturnFuseEnd) / (1.0 - _kReturnFuseEnd)).clamp(0.0, 1.0);
   final params = _hangingParams(
     width: width,
     cfg: cfg,
@@ -725,12 +727,7 @@ List<Offset> _traceHangingHalf(_HangParams pr) {
 
   // 手臂先按参考稿比例生成，再仅沿水平方向向外拉伸到屏幕两侧：
   // 纵向轮廓与曲率分布完全保留参考稿的有机形态，同时顶部横贯屏幕。
-  final armCanvas = _buildArm(
-    Offset(-_svgA * k, 0),
-    pr.n,
-    pr.yn,
-    pr.k,
-  );
+  final armCanvas = _buildArm(Offset(-_svgA * k, 0), pr.n, pr.yn, pr.k);
   final canvasSpan = _svgA * k - pr.n;
   final fullSpan = pr.aw - pr.n;
   final stretchX = canvasSpan > 1e-4 ? fullSpan / canvasSpan : 1.0;
@@ -752,13 +749,10 @@ List<Offset> _traceHangingHalf(_HangParams pr) {
     drop.add(_cubic(nPoint, c3, c4, pr.pl, i / 20));
   }
   for (var i = 1; i <= 48; i++) {
-    final th = math.pi +
-        pr.delta -
-        (i / 48) * (math.pi / 2 + pr.delta);
-    drop.add(Offset(
-      pr.radius * math.cos(th),
-      pr.yc + pr.radius * math.sin(th),
-    ));
+    final th = math.pi + pr.delta - (i / 48) * (math.pi / 2 + pr.delta);
+    drop.add(
+      Offset(pr.radius * math.cos(th), pr.yc + pr.radius * math.sin(th)),
+    );
   }
 
   final sigma = 0.12 * (1.0 - _smooth(0.30, 0.75, pr.squeeze));
@@ -784,10 +778,12 @@ List<Offset> _traceHangingHalf(_HangParams pr) {
     final u = i / (aPts.length - 1);
     final base = u * u * (3 - 2 * u);
     final mix = blend * (base > 0 ? math.pow(base, e).toDouble() : 0.0);
-    out.add(Offset(
-      _lerp(aPts[i].dx, bPts[i].dx, mix),
-      _lerp(aPts[i].dy, bPts[i].dy, mix),
-    ));
+    out.add(
+      Offset(
+        _lerp(aPts[i].dx, bPts[i].dx, mix),
+        _lerp(aPts[i].dy, bPts[i].dy, mix),
+      ),
+    );
   }
   return out;
 }
@@ -797,12 +793,7 @@ List<Offset> _buildArm(Offset a, double n, double yn, double k) {
   final spanX = -n - a.dx;
   final spanY = yn;
   if (spanX < 1 || spanY < 1) {
-    return [
-      a,
-      Offset(a.dx, 0),
-      Offset(-n, yn * 0.5),
-      Offset(-n, yn),
-    ];
+    return [a, Offset(a.dx, 0), Offset(-n, yn * 0.5), Offset(-n, yn)];
   }
   const th = math.pi / 2;
   double theta(double u, double s0, double s1) {
@@ -813,9 +804,9 @@ List<Offset> _buildArm(Offset a, double n, double yn, double k) {
 
   const steps = 120;
   const h = 1.0 / steps;
-  final s0 = (0.0017 / math.max(0.0001, k) *
-          math.sqrt(spanX * spanX + spanY * spanY))
-      .clamp(0.0, 0.8);
+  final s0 =
+      (0.0017 / math.max(0.0001, k) * math.sqrt(spanX * spanX + spanY * spanY))
+          .clamp(0.0, 0.8);
   final target = spanY / spanX;
 
   double ratioOf(double s1) {
@@ -1001,10 +992,7 @@ Path buildConnectedLiquidPath({
 }
 
 /// 分离后的顶部余液：横贯屏幕的浅弧，随回弹由窄变宽。
-Path buildResidualCapPath({
-  required double width,
-  required LiquidPose pose,
-}) {
+Path buildResidualCapPath({required double width, required LiquidPose pose}) {
   final depth = pose.residualDepth;
   final curveHalf = pose.residualCurveHalfWidth;
   if (depth <= 0.05 || curveHalf <= 0.25) return Path();
@@ -1045,24 +1033,14 @@ Path buildResidualCapPath({
       -_svgD * kx,
       _svgDy * ky,
     )
-    ..cubicTo(
-      -_svgC2 * kx,
-      _svgC2y * ky,
-      -_svgC1 * kx,
-      0,
-      -curveHalf,
-      0,
-    )
+    ..cubicTo(-_svgC2 * kx, _svgC2y * ky, -_svgC1 * kx, 0, -curveHalf, 0)
     ..lineTo(-topHalf, 0)
     ..close();
   return path.shift(Offset(width / 2.0, pose.topTranslateY));
 }
 
 /// 独立水滴：无振荡时为标准圆，分离/回归瞬间带表面张力极坐标形变。
-Path buildLiquidDropPath({
-  required double width,
-  required LiquidPose pose,
-}) {
+Path buildLiquidDropPath({required double width, required LiquidPose pose}) {
   final cx = width / 2.0;
   final cy = pose.dropCenterY;
   final r = pose.dropRadius;
@@ -1070,10 +1048,7 @@ Path buildLiquidDropPath({
   final a2 = pose.wobbleA2;
   final a3 = pose.wobbleA3;
   if (a2.abs() < 1e-4 && a3.abs() < 1e-4) {
-    return Path()
-      ..addOval(
-        Rect.fromCircle(center: Offset(cx, cy), radius: r),
-      );
+    return Path()..addOval(Rect.fromCircle(center: Offset(cx, cy), radius: r));
   }
   const samples = 96;
   final path = Path();

@@ -218,7 +218,9 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
                           divisions: 23,
                           accent: _accent,
                           onChanged: (v) => apply(
-                            _config.copyWith(triggerThreshold: v.roundToDouble()),
+                            _config.copyWith(
+                              triggerThreshold: v.roundToDouble(),
+                            ),
                           ),
                         ),
                         _DemoSlider(
@@ -230,9 +232,7 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
                           divisions: 16,
                           accent: _accent,
                           onChanged: (v) => apply(
-                            _config.copyWith(
-                              damping: (v * 20).round() / 20,
-                            ),
+                            _config.copyWith(damping: (v * 20).round() / 20),
                           ),
                         ),
                         _DemoSlider(
@@ -244,23 +244,28 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
                           divisions: 16,
                           accent: _accent,
                           onChanged: (v) => apply(
-                            _config.copyWith(maxPullDistance: v.roundToDouble()),
+                            _config.copyWith(
+                              maxPullDistance: v.roundToDouble(),
+                            ),
                           ),
                         ),
                         _DemoSlider(
                           label: "水滴半径",
-                          valueText: "${_config.effectiveBulbRadius.round()} px",
+                          valueText:
+                              "${_config.effectiveBulbRadius.round()} px",
                           value: _config.bulbRadius,
                           min: 24,
                           max: 72,
                           divisions: 16,
                           accent: _accent,
-                          onChanged: (v) =>
-                              apply(_config.copyWith(bulbRadius: v.roundToDouble())),
+                          onChanged: (v) => apply(
+                            _config.copyWith(bulbRadius: v.roundToDouble()),
+                          ),
                         ),
                         _DemoSlider(
                           label: "细颈拉长",
-                          valueText: "×${_config.neckStretch.toStringAsFixed(1)}",
+                          valueText:
+                              "×${_config.neckStretch.toStringAsFixed(1)}",
                           value: _config.neckStretch,
                           min: 1.0,
                           max: 3.0,
@@ -280,15 +285,18 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
                           max: 56,
                           divisions: 22,
                           accent: _accent,
-                          onChanged: (v) =>
-                              apply(_config.copyWith(restFlankY: v.roundToDouble())),
+                          onChanged: (v) => apply(
+                            _config.copyWith(restFlankY: v.roundToDouble()),
+                          ),
                         ),
                         const SizedBox(height: 18),
                         _sectionTitle("动画时长"),
                         _DemoSlider(
                           label: "分离动画",
-                          valueText: "${_config.detachDuration.inMilliseconds} ms",
-                          value: _config.detachDuration.inMilliseconds.toDouble(),
+                          valueText:
+                              "${_config.detachDuration.inMilliseconds} ms",
+                          value: _config.detachDuration.inMilliseconds
+                              .toDouble(),
                           min: 200,
                           max: 800,
                           divisions: 12,
@@ -301,8 +309,10 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
                         ),
                         _DemoSlider(
                           label: "回归动画",
-                          valueText: "${_config.returnDuration.inMilliseconds} ms",
-                          value: _config.returnDuration.inMilliseconds.toDouble(),
+                          valueText:
+                              "${_config.returnDuration.inMilliseconds} ms",
+                          value: _config.returnDuration.inMilliseconds
+                              .toDouble(),
                           min: 300,
                           max: 1000,
                           divisions: 14,
@@ -315,16 +325,19 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
                         ),
                         _DemoSlider(
                           label: "图标旋转周期",
-                          valueText: "${_config.refreshIconPeriod.inMilliseconds} ms",
-                          value: _config.refreshIconPeriod.inMilliseconds.toDouble(),
+                          valueText:
+                              "${_config.refreshIconPeriod.inMilliseconds} ms",
+                          value: _config.refreshIconPeriod.inMilliseconds
+                              .toDouble(),
                           min: 450,
                           max: 1600,
                           divisions: 23,
                           accent: _accent,
                           onChanged: (v) => apply(
                             _config.copyWith(
-                              refreshIconPeriod:
-                                  Duration(milliseconds: v.round()),
+                              refreshIconPeriod: Duration(
+                                milliseconds: v.round(),
+                              ),
                             ),
                           ),
                         ),
@@ -353,7 +366,10 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
                                     SizedBox(height: 2),
                                     Text(
                                       "达到阈值时触发轻微震动",
-                                      style: TextStyle(fontSize: 12, color: _muted),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: _muted,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -361,9 +377,8 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
                               Switch(
                                 value: _config.enableHaptics,
                                 activeTrackColor: _accent,
-                                onChanged: (v) => apply(
-                                  _config.copyWith(enableHaptics: v),
-                                ),
+                                onChanged: (v) =>
+                                    apply(_config.copyWith(enableHaptics: v)),
                               ),
                             ],
                           ),
@@ -514,7 +529,11 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
                     Text(
                       "在空列表状态下从顶部下拉，同样可以测试完整的液态刷新流程。",
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, height: 1.5, color: secondary),
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.5,
+                        color: secondary,
+                      ),
                     ),
                   ],
                 ),
@@ -649,11 +668,7 @@ class _DemoListItem extends StatelessWidget {
               ],
             ),
           ),
-          const Icon(
-            Icons.chevron_right,
-            size: 20,
-            color: Color(0xFFCBD5E1),
-          ),
+          const Icon(Icons.chevron_right, size: 20, color: Color(0xFFCBD5E1)),
         ],
       ),
     );
@@ -698,7 +713,9 @@ class _ChoiceRow<T> extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: value == selected ? Colors.white : const Color(0xFF334155),
+                  color: value == selected
+                      ? Colors.white
+                      : const Color(0xFF334155),
                 ),
               ),
             ),

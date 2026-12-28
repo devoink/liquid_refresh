@@ -19,8 +19,8 @@ class LiquidBodyPainter extends CustomPainter {
     required this.detach,
     required this.returnAnim,
   }) : super(
-          repaint: Listenable.merge([gap, startGap, phase, detach, returnAnim]),
-        );
+         repaint: Listenable.merge([gap, startGap, phase, detach, returnAnim]),
+       );
 
   final LiquidRefreshConfig config;
   final ValueListenable<double> gap;
@@ -108,16 +108,16 @@ class LiquidLabelPainter extends CustomPainter {
     required this.returnAnim,
     required this.resultAnim,
   }) : super(
-          repaint: Listenable.merge([
-            gap,
-            startGap,
-            phase,
-            result,
-            detach,
-            returnAnim,
-            resultAnim,
-          ]),
-        );
+         repaint: Listenable.merge([
+           gap,
+           startGap,
+           phase,
+           result,
+           detach,
+           returnAnim,
+           resultAnim,
+         ]),
+       );
 
   final LiquidRefreshConfig config;
   final ValueListenable<double> gap;
@@ -202,10 +202,7 @@ class LiquidLabelPainter extends CustomPainter {
       _cachedColor = color;
     }
     final painter = _cachedTextPainter!;
-    painter.paint(
-      canvas,
-      Offset((size.width - painter.width) / 2.0, labelY),
-    );
+    painter.paint(canvas, Offset((size.width - painter.width) / 2.0, labelY));
   }
 
   @override
@@ -234,17 +231,17 @@ class LiquidIconPainter extends CustomPainter {
     required this.resultAnim,
     required this.spin,
   }) : super(
-          repaint: Listenable.merge([
-            gap,
-            startGap,
-            phase,
-            result,
-            detach,
-            returnAnim,
-            resultAnim,
-            spin,
-          ]),
-        );
+         repaint: Listenable.merge([
+           gap,
+           startGap,
+           phase,
+           result,
+           detach,
+           returnAnim,
+           resultAnim,
+           spin,
+         ]),
+       );
 
   final LiquidRefreshConfig config;
   final ValueListenable<double> gap;
@@ -302,7 +299,7 @@ class LiquidIconPainter extends CustomPainter {
       _paintSpinner(canvas, center, pose.dropRadius, alpha);
       return;
     }
-    
+
     final resultValue = result.value;
     if (!config.showResultIcons || resultValue == null) return;
 

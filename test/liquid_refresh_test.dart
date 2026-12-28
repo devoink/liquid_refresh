@@ -32,7 +32,8 @@ void main() {
           config: config,
           onRefresh: onRefresh,
           onPhaseChanged: phases.add,
-          slivers: slivers ??
+          slivers:
+              slivers ??
               [
                 SliverList.builder(
                   itemCount: 40,
@@ -75,13 +76,15 @@ void main() {
     await gesture.moveBy(const Offset(0, 360));
     await tester.pump();
     expect(refreshes, 0);
-    final bodyPainter = tester
-        .widget<CustomPaint>(
-          find.byWidgetPredicate(
-            (w) => w is CustomPaint && w.painter is LiquidBodyPainter,
-          ),
-        )
-        .painter! as LiquidBodyPainter;
+    final bodyPainter =
+        tester
+                .widget<CustomPaint>(
+                  find.byWidgetPredicate(
+                    (w) => w is CustomPaint && w.painter is LiquidBodyPainter,
+                  ),
+                )
+                .painter!
+            as LiquidBodyPainter;
     expect(bodyPainter.gap.value, greaterThan(0));
     expect(bodyPainter.phase.value, LiquidRefreshPhase.idle);
 
@@ -169,22 +172,23 @@ void main() {
 
     expect(refreshes, 0);
     expect(phases, isEmpty);
-    final position =
-        tester.state<ScrollableState>(find.byType(Scrollable)).position;
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
     expect(position.pixels, 0);
   });
 
   test("拖拽刚好到达阈值时水滴完成分离并与分离动画首帧衔接", () {
     const config = LiquidRefreshConfig();
     LiquidPose pull(double gap) => computeLiquidPose(
-          phase: LiquidRefreshPhase.idle,
-          gap: gap,
-          startGap: 0,
-          detachProgress: 0,
-          returnProgress: 0,
-          width: 390,
-          config: config,
-        );
+      phase: LiquidRefreshPhase.idle,
+      gap: gap,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: 0,
+      width: 390,
+      config: config,
+    );
 
     final below = pull(config.triggerThreshold - 0.5);
     expect(below.connected, isTrue);
@@ -240,13 +244,15 @@ void main() {
     final gesture = await tester.startGesture(tester.getCenter(scrollView()));
     await gesture.moveBy(const Offset(0, 50));
     await tester.pump();
-    final body = tester
-        .widget<CustomPaint>(
-          find.byWidgetPredicate(
-            (w) => w is CustomPaint && w.painter is LiquidBodyPainter,
-          ),
-        )
-        .painter! as LiquidBodyPainter;
+    final body =
+        tester
+                .widget<CustomPaint>(
+                  find.byWidgetPredicate(
+                    (w) => w is CustomPaint && w.painter is LiquidBodyPainter,
+                  ),
+                )
+                .painter!
+            as LiquidBodyPainter;
     final gapBelow = body.gap.value;
     expect(gapBelow, greaterThan(0));
     expect(body.phase.value, LiquidRefreshPhase.idle);
@@ -283,8 +289,10 @@ void main() {
     // 顶部三角余液半宽 = (390 / 2 + 20) * 0.5 = 107.5。
     expect(settled.topHalfWidth, closeTo(107.5, 0.01));
     expect(settled.residualCurveHalfWidth, closeTo(107.5, 0.01));
-    final capBounds =
-        buildResidualCapPath(width: width, pose: settled).getBounds();
+    final capBounds = buildResidualCapPath(
+      width: width,
+      pose: settled,
+    ).getBounds();
     expect(capBounds.width, closeTo(215, 0.5));
     expect(capBounds.center.dx, closeTo(width / 2, 0.5));
 
@@ -303,21 +311,15 @@ void main() {
 
   test("圆形水滴下方状态文案随阶段切换", () {
     const config = LiquidRefreshConfig();
-    String? label(LiquidRefreshPhase phase, double gap) => liquidStatusLabel(
-          phase: phase,
-          gap: gap,
-          config: config,
-        );
+    String? label(LiquidRefreshPhase phase, double gap) =>
+        liquidStatusLabel(phase: phase, gap: gap, config: config);
     expect(label(LiquidRefreshPhase.idle, 0), isNull);
     expect(label(LiquidRefreshPhase.idle, 30), "下拉刷新");
     expect(
       label(LiquidRefreshPhase.idle, config.triggerThreshold - 0.5),
       "下拉刷新",
     );
-    expect(
-      label(LiquidRefreshPhase.idle, config.triggerThreshold),
-      "松开刷新",
-    );
+    expect(label(LiquidRefreshPhase.idle, config.triggerThreshold), "松开刷新");
     expect(label(LiquidRefreshPhase.detaching, 0), "正在刷新...");
     expect(label(LiquidRefreshPhase.refreshing, 0), "正在刷新...");
     expect(label(LiquidRefreshPhase.success, 0), "刷新完成");
@@ -397,14 +399,14 @@ void main() {
     const width = 390.0;
     const gap = 70.0;
     LiquidPose poseOf(LiquidRefreshConfig cfg) => computeLiquidPose(
-          phase: LiquidRefreshPhase.idle,
-          gap: gap,
-          startGap: 0,
-          detachProgress: 0,
-          returnProgress: 0,
-          width: width,
-          config: cfg,
-        );
+      phase: LiquidRefreshPhase.idle,
+      gap: gap,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: 0,
+      width: width,
+      config: cfg,
+    );
 
     final stretched = poseOf(config);
     final base = poseOf(baseConfig);
@@ -421,14 +423,14 @@ void main() {
     const config = LiquidRefreshConfig();
     const width = 390.0;
     LiquidPose returning(double r) => computeLiquidPose(
-          phase: LiquidRefreshPhase.returning,
-          gap: 0,
-          startGap: 0,
-          detachProgress: 0,
-          returnProgress: r,
-          width: width,
-          config: config,
-        );
+      phase: LiquidRefreshPhase.returning,
+      gap: 0,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: r,
+      width: width,
+      config: config,
+    );
     final settled = computeLiquidPose(
       phase: LiquidRefreshPhase.refreshing,
       gap: 0,
@@ -642,14 +644,14 @@ void main() {
   test("相同输入直接复用同一帧几何结果", () {
     const config = LiquidRefreshConfig();
     LiquidPose compute(double gap) => computeLiquidPose(
-          phase: LiquidRefreshPhase.idle,
-          gap: gap,
-          startGap: 0,
-          detachProgress: 0,
-          returnProgress: 0,
-          width: 390,
-          config: config,
-        );
+      phase: LiquidRefreshPhase.idle,
+      gap: gap,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: 0,
+      width: 390,
+      config: config,
+    );
 
     final first = compute(60);
     final second = compute(60);
@@ -662,14 +664,14 @@ void main() {
   test("宽屏按 420 基准宽度收敛几何，桌面预览与手机保持接近", () {
     const config = LiquidRefreshConfig();
     LiquidPose pose(double width, double gap) => computeLiquidPose(
-          phase: LiquidRefreshPhase.idle,
-          gap: gap,
-          startGap: 0,
-          detachProgress: 0,
-          returnProgress: 0,
-          width: width,
-          config: config,
-        );
+      phase: LiquidRefreshPhase.idle,
+      gap: gap,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: 0,
+      width: width,
+      config: config,
+    );
 
     final wide = pose(800, config.triggerThreshold);
     final capped = pose(420, config.triggerThreshold);
@@ -688,14 +690,14 @@ void main() {
   test("超过阈值后水滴继续下探的幅度收敛在一个水滴半径内", () {
     const config = LiquidRefreshConfig();
     LiquidPose pose(double gap) => computeLiquidPose(
-          phase: LiquidRefreshPhase.idle,
-          gap: gap,
-          startGap: 0,
-          detachProgress: 0,
-          returnProgress: 0,
-          width: 800,
-          config: config,
-        );
+      phase: LiquidRefreshPhase.idle,
+      gap: gap,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: 0,
+      width: 800,
+      config: config,
+    );
 
     final atTrigger = pose(config.triggerThreshold);
     final atMaxPull = pose(config.maxPullDistance);

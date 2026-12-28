@@ -64,19 +64,23 @@ class TopBouncePhysics extends BouncingScrollPhysics {
   @override
   double applyBoundaryConditions(ScrollMetrics position, double value) {
     // 底部保持不回弹。
-    if (value > position.pixels && position.pixels >= position.maxScrollExtent) {
+    if (value > position.pixels &&
+        position.pixels >= position.maxScrollExtent) {
       return value - position.pixels;
     }
-    if (position.pixels < position.maxScrollExtent && position.maxScrollExtent < value) {
+    if (position.pixels < position.maxScrollExtent &&
+        position.maxScrollExtent < value) {
       return value - position.maxScrollExtent;
     }
     // 顶部只有在真正从顶部往下拖的手势里才允许越界，其余情况（惯性滑动到顶、
     // 从列表中间划到顶、松手后的回弹）一律夹在顶部，避免自动触发下拉刷新。
     if (!_gesture.allowTopOverscroll) {
-      if (value < position.pixels && position.pixels <= position.minScrollExtent) {
+      if (value < position.pixels &&
+          position.pixels <= position.minScrollExtent) {
         return value - position.pixels;
       }
-      if (value < position.minScrollExtent && position.minScrollExtent < position.pixels) {
+      if (value < position.minScrollExtent &&
+          position.minScrollExtent < position.pixels) {
         return value - position.minScrollExtent;
       }
     }
@@ -84,7 +88,10 @@ class TopBouncePhysics extends BouncingScrollPhysics {
   }
 
   @override
-  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) {
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
     // 松手后本次拖拽手势结束。
     _gesture.active = false;
     _gesture.fromTop = false;
@@ -242,7 +249,8 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
     final box = context.findRenderObject();
     // 视口从屏幕最顶端开始时（box 缺失也按贴顶处理，与旧行为一致），
     // 内容首部通常自带 SafeArea 顶部留白，占位需扣除状态栏高度，避免重复叠加。
-    final atTop = box is! RenderBox ||
+    final atTop =
+        box is! RenderBox ||
         !box.hasSize ||
         box.localToGlobal(Offset.zero).dy <= 0.5;
     final cached = _holdHeightCache;
@@ -253,10 +261,7 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
       return cached;
     }
 
-    final height = liquidRefreshHoldHeight(
-      width: width,
-      config: widget.config,
-    );
+    final height = liquidRefreshHoldHeight(width: width, config: widget.config);
     final resolved = (atTop && topInset > 0.0)
         ? math.max(0.0, height - topInset)
         : height;
@@ -284,9 +289,14 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
     super.initState();
     final config = widget.config;
     _detach = AnimationController(vsync: this, duration: config.detachDuration);
-    _returnAnim =
-        AnimationController(vsync: this, duration: config.returnDuration);
-    _spin = AnimationController(vsync: this, duration: config.refreshIconPeriod);
+    _returnAnim = AnimationController(
+      vsync: this,
+      duration: config.returnDuration,
+    );
+    _spin = AnimationController(
+      vsync: this,
+      duration: config.refreshIconPeriod,
+    );
     _resultAnim = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 240),
@@ -446,11 +456,11 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
     // 立即开始刷新请求，不阻塞分离动画；任何异常按失败处理。
     final resultFuture = Future<LiquidRefreshResult>.sync(widget.onRefresh)
         .catchError((Object error, StackTrace stack) {
-      if (kDebugMode) {
-        debugPrint("[liquid_refresh] refresh failed: $error\n$stack");
-      }
-      return LiquidRefreshResult.failure;
-    });
+          if (kDebugMode) {
+            debugPrint("[liquid_refresh] refresh failed: $error\n$stack");
+          }
+          return LiquidRefreshResult.failure;
+        });
 
     try {
       await _detach.forward(from: 0).orCancel;
@@ -621,11 +631,7 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
                         ),
                       ),
                     ),
-                    RepaintBoundary(
-                      child: CustomPaint(
-                        painter: labelPainter,
-                      ),
-                    ),
+                    RepaintBoundary(child: CustomPaint(painter: labelPainter)),
                     RepaintBoundary(
                       child: CustomPaint(
                         painter: LiquidIconPainter(

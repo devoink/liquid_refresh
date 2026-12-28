@@ -147,10 +147,26 @@ LiquidRefreshIndicator(
 
 ```bash
 cd example
-flutter run
+flutter run            # 默认设备
+flutter run -d macos   # macOS 桌面
+flutter run -d chrome  # 浏览器
 ```
 
-示例页提供长列表 / 短列表 / 空列表场景，以及参数设置面板，可实时调整阈值、阻尼、尺寸、配色和结果类型。
+示例页支持 macOS / Android / Web，提供长列表 / 短列表 / 空列表场景，以及参数设置面板，可实时调整阈值、阻尼、尺寸、配色和结果类型。
+
+## 本地开发与测试
+
+```bash
+flutter pub get
+flutter analyze
+flutter test
+
+cd example
+flutter pub get
+flutter test
+```
+
+CI（GitHub Actions）会自动运行 `flutter analyze`、`dart format` 检查、包测试与示例测试。
 
 ## 许可证
 
