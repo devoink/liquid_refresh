@@ -9,4 +9,5 @@
 library;
 
 export "src/liquid_refresh_config.dart";
+export "src/liquid_refresh_geometry.dart" show liquidRefreshHoldHeight;
 export "src/liquid_refresh_indicator.dart";

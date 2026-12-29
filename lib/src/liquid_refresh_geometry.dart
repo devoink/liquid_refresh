@@ -1,6 +1,6 @@
 import "dart:math" as math;
 
-import "package:flutter/animation.dart" show Curves;
+import "package:flutter/animation.dart" show Cubic, Curves;
 import "package:flutter/painting.dart" show Offset, Path, Rect;
 
 import "liquid_refresh_config.dart";
@@ -21,10 +21,47 @@ const double _svgBottom = 11.3883463;
 /// 拖拽进度到该值后开始拉丝收口，刚好到达阈值时完成分离。
 const double _kPinchStartProgress = 0.70;
 
-/// 回归阶段：0 ~ approachEnd 静止等待细颈重新接触，
-/// approachEnd ~ fuseEnd 细颈融合并被顶部吸收，之后整体收回顶部。
-const double _kReturnApproachEnd = 0.22;
-const double _kReturnFuseEnd = 0.78;
+/// 回归阶段分段（按 returnProgress 0..1 划分）：
+/// 0 ~ liftEnd：水滴与文案一起向上抬升到靠近顶部，文案缩小淡出、图标淡出；
+/// liftEnd ~ contactEnd：顶部液态黏连介入，水滴缓缓贴近顶部，拉出细颈并相接；
+/// contactEnd ~ absorbEnd：水滴向上融进顶部残液并被逐渐吞没；
+/// absorbEnd ~ 1：只剩顶部液面继续向上收回视口外。
+const double _kReturnLiftEnd = 0.32;
+
+/// 抬升结束时水滴顶部与顶部残液底部之间的间隙（逻辑像素）。
+const double _kReturnBridgeGap = 8.0;
+
+/// 水滴半径在抬升结束 / 相接时的缩放比例（相对初始半径）：
+/// 上移过程中同步收缩，融合阶段继续收小直至被顶部完全吞没。
+const double _kReturnLiftRadiusScale = 0.74;
+const double _kReturnContactRadiusScale = 0.60;
+
+/// 水滴与顶部残液相接的进度节点。
+const double _kReturnContactEnd = 0.55;
+
+/// 水滴完全融入顶部残液的进度节点。
+const double _kReturnAbsorbEnd = 0.82;
+
+/// 抬升曲线：前期柔和加速、临近顶部自然减速，末端保留速度与贴靠衔接。
+const Cubic _kReturnLiftCurve = Cubic(0.28, 0.248, 0.45, 0.756);
+
+/// 贴靠拉丝曲线：缓慢靠近顶部，让细颈有足够时间逐步拉长、变粗。
+const Cubic _kReturnBridgeCurve = Cubic(0.30, 0.302, 0.50, 0.425);
+
+/// 融合吸收曲线：承接贴靠速度缓慢起步，中段加速吸回，末端柔和贴近顶部。
+const Cubic _kReturnAbsorbCurve = Cubic(0.30, 0.081, 0.50, 0.9055);
+
+/// 顶部液面收尾曲线：承接水滴融入后的余速继续向上收走，再柔和减速结束。
+const Cubic _kReturnRetractCapCurve = Cubic(0.25, 0.25, 0.50, 1.0);
+
+/// 回归末帧顶部液面底部的目标位置：略微越过视口顶部，确保完全移出裁剪区域。
+const double _kReturnExitBottom = -1.0;
+
+/// 回归融合阶段液态黏连的高斯模糊半径（逻辑像素）。
+/// 水滴顶部距顶部残液底部小于 [_kReturnGooeyStartGap] 时开始平滑介入，
+/// 借助模糊 + 阈值生成细颈与圆滑过渡，使圆滴与顶部残液自然融成一体。
+const double _kReturnGooeySigma = 4.6;
+const double _kReturnGooeyStartGap = 12.0;
 
 /// 几何基准宽度上限：手机等窄屏按真实宽度等比缩放；平板 / 桌面等更宽的
 /// 窗口下几何仍按该宽度计算并居中，避免细颈长度、水滴分离距离随窗口宽度
@@ -95,6 +132,7 @@ class LiquidPose {
     required this.wobbleA2,
     required this.wobbleA3,
     this.halfPoints,
+    this.gooeySigma = 0.0,
   });
 
   /// 是否需要绘制。
@@ -136,6 +174,11 @@ class LiquidPose {
 
   /// 相连阶段从左侧顶部外沿到中轴底部采样点的半边轮廓。
   final List<Offset>? halfPoints;
+
+  /// 回归融合阶段的液态黏连模糊半径（逻辑像素）；0 表示按普通纯色路径绘制。
+  /// 水滴靠近顶部时启用，通过高斯模糊 + 阈值让顶部残液与水滴像真实液体一样
+  /// 拉出细颈并平滑融合。
+  final double gooeySigma;
 }
 
 /// 下拉阶段圆滴内箭头的翻转角度：0 朝下，pi 朝上；接近并到达阈值时平滑翻转。
@@ -199,6 +242,96 @@ double liquidRefreshHoldHeight({
   return labelBottom + _kHoldBottomGap;
 }
 
+/// 当前帧液态轮廓（圆滴 / 残液 / 相连轮廓）可见部分的底部位置。
+double _poseLiquidBottom(LiquidPose pose) {
+  final wobbleScale = 1.0 + pose.wobbleA2.abs() + pose.wobbleA3.abs();
+  var bottom = pose.dropCenterY + pose.dropRadius * wobbleScale;
+  final capBottom = pose.topTranslateY + pose.residualDepth;
+  if (capBottom > bottom) bottom = capBottom;
+  final half = pose.halfPoints;
+  if (half != null && half.isNotEmpty) {
+    final contourBottom = pose.topTranslateY + half.last.dy;
+    if (contourBottom > bottom) bottom = contourBottom;
+  }
+  return bottom;
+}
+
+/// 液态元素底部 + 状态文案按透明度加权后的可见底部高度。
+double _poseBottomWithLabel({
+  required LiquidPose pose,
+  required double labelOpacity,
+  required double labelScale,
+  required double bottomGap,
+}) {
+  final liquidBottom = _poseLiquidBottom(pose);
+  if (labelOpacity <= 0.001) return liquidBottom;
+  final labelBottom =
+      pose.dropCenterY +
+      pose.dropRadius +
+      kLiquidLabelGap +
+      kLiquidLabelFontSize * kLiquidLabelLineHeight * labelScale +
+      bottomGap;
+  final weighted = liquidBottom + (labelBottom - liquidBottom) * labelOpacity;
+  return weighted > liquidBottom ? weighted : liquidBottom;
+}
+
+/// 内容区顶部需要为液态指示器让出的最小距离（逻辑像素）。
+///
+/// 下拉阶段液体与文案本身会伸出到滚动越界位移之外，仅靠 ScrollView 的
+/// 越界位移内容区会被画到水滴 / 文案下面；该值给出内容区顶部应达到的最小
+/// 偏移，由组件据此平滑下推内容。
+/// 回归阶段则跟随当前帧液态元素的可见底部实时收缩，使内容区随液体一起
+/// 收回，而不是等液体完全消失后再单独回弹。
+double liquidContentClearance({
+  required LiquidRefreshPhase phase,
+  required double gap,
+  required double startGap,
+  required double detachProgress,
+  required double returnProgress,
+  required double width,
+  required LiquidRefreshConfig config,
+}) {
+  switch (phase) {
+    case LiquidRefreshPhase.detaching:
+    case LiquidRefreshPhase.refreshing:
+    case LiquidRefreshPhase.success:
+    case LiquidRefreshPhase.failure:
+      return liquidRefreshHoldHeight(width: width, config: config);
+    case LiquidRefreshPhase.idle:
+    case LiquidRefreshPhase.returning:
+      final pose = computeLiquidPose(
+        phase: phase,
+        gap: gap,
+        startGap: startGap,
+        detachProgress: detachProgress,
+        returnProgress: returnProgress,
+        width: width,
+        config: config,
+      );
+      if (!pose.visible || pose.opacity <= 0.005) return 0.0;
+      final labelOpacity = liquidStatusLabelOpacity(
+        phase: phase,
+        gap: gap,
+        returnProgress: returnProgress,
+        resultProgress: 0.0,
+        hasResult: false,
+        config: config,
+      );
+      final labelScale = liquidStatusLabelScale(
+        phase: phase,
+        gap: gap,
+        returnProgress: returnProgress,
+        config: config,
+      );
+      return _poseBottomWithLabel(
+        pose: pose,
+        labelOpacity: labelOpacity,
+        labelScale: labelScale,
+        bottomGap: _kHoldBottomGap,
+      );
+  }
+}
+
 /// 圆形水滴下方状态文案的缩放比例。
 /// 下拉阶段随拉出进度由小放大（缩放原点在文案顶部中心），
 /// 刷新与结果阶段保持原始大小，回归渐隐时同步略微收缩。
@@ -221,7 +354,7 @@ double liquidStatusLabelScale({
     case LiquidRefreshPhase.failure:
       return 1.0;
     case LiquidRefreshPhase.returning:
-      return 1.0 - 0.25 * _smooth(0.0, 0.22, returnProgress);
+      return 1.0 - 0.50 * _smooth(0.0, _kReturnLiftEnd, returnProgress);
   }
 }
 
@@ -247,7 +380,7 @@ double liquidStatusLabelOpacity({
     case LiquidRefreshPhase.failure:
       return 1.0;
     case LiquidRefreshPhase.returning:
-      return 1.0 - _smooth(0.0, 0.22, returnProgress);
+      return 1.0 - _smooth(0.0, _kReturnLiftEnd, returnProgress);
   }
 }
 
@@ -652,109 +785,109 @@ LiquidPose _settledPose(double width, LiquidRefreshConfig cfg) {
   );
 }
 
-/// 刷新完成：顶部余液垂下极细的液丝重新贴回独立水滴，
-/// 随后细颈逐渐变粗、水滴被吸回顶部；融合完成后整条液面收回视口外。
-/// 融合轮廓完全复用拖拽拉丝几何的逆向过程，因此同样具备细颈形态。
+/// 刷新完成后的回归动画：
+/// 1. 水滴与下方文案一起向上抬升到靠近页面顶部的位置，同时水滴与文案一起
+///    缩小（文案淡出、图标淡出）；
+/// 2. 水滴贴近顶部残液后，绘制层通过 [LiquidPose.gooeySigma] 启用液态黏连，
+///    顶部残液向下拉出细颈与水滴融合，圆滴边收缩边被顶部逐渐吞没；
+/// 3. 顶部液面继续向上收回视口外，内容区随液态底部一起回到顶部。
+/// 全程由同一套「顶部残液 + 圆滴」几何连续变化，没有轮廓形态突变。
 LiquidPose _returnPose(double width, double progress, LiquidRefreshConfig cfg) {
   final r = progress.clamp(0.0, 1.0);
   final settleY = _resolveSettleCenterY(width, cfg);
-  final radius = cfg.effectiveBulbRadius;
+  final baseRadius = cfg.effectiveBulbRadius;
   final restDepth = cfg.effectiveRestFlankY;
   final fullHalf = _topHalfWidth(width, cfg);
-  final returnGap = math.max(cfg.triggerThreshold, 48.0);
+  final settleTop = settleY - baseRadius;
 
-  if (r < _kReturnApproachEnd) {
-    // 第一阶段：水滴悬停，旋转图标淡出；顶部余液轻微起伏蓄势等待细颈回接。
-    final q = r / _kReturnApproachEnd;
-    final swell = math.sin(math.pi * q).clamp(0.0, 1.0);
-    final a2 = 0.05 * swell;
-    final norm = math.sqrt(1.0 + a2 * a2 * 0.5);
-    final dropR = (radius / norm).clamp(0.0, double.infinity);
-    final depth = restDepth * (1.0 + 0.12 * swell);
-    return LiquidPose(
-      visible: true,
-      connected: false,
-      opacity: 1.0,
-      topHalfWidth: fullHalf,
-      overflowY: cfg.topOverflowY,
-      dropCenterY: settleY,
-      dropRadius: dropR,
-      iconOpacity: 1.0 - _clamp01(q / 0.70),
-      topTranslateY: 0,
-      residualDepth: depth,
-      residualCurveHalfWidth: fullHalf,
-      wobbleA2: a2,
-      wobbleA3: 0,
-    );
-  }
+  // 图标在开始抬升的初期先柔和淡出。
+  final iconOpacity = 1.0 - _smooth(0.0, _kReturnLiftEnd * 0.85, r);
 
-  if (r < _kReturnFuseEnd) {
-    // 第二阶段：拖拽拉丝过程的逆向播放。
-    // pEff 从 1（完全挤出、细颈极细）平滑回到 0（全部被顶部吸收）；
-    // tau 与拖拽阶段采用同一公式，从 1 → 0，细颈由极细逐渐张开变粗，
-    // 同时水滴被细颈牵引向上收回顶部。
+  double radius;
+  final double translateY;
+  final double dropCenterY;
+  if (r < _kReturnAbsorbEnd) {
+    if (r < _kReturnLiftEnd) {
+      // 抬升：水滴与文案一起上移，同时半径同步收缩。
+      final q = (r / _kReturnLiftEnd).clamp(0.0, 1.0);
+      final t = _kReturnLiftCurve.transform(q);
+      radius = _lerp(
+        baseRadius,
+        baseRadius * _kReturnLiftRadiusScale,
+        t,
+      );
+      final top = _lerp(settleTop, restDepth + _kReturnBridgeGap, t);
+      translateY = 0.0;
+      dropCenterY = top + radius;
+    } else if (r < _kReturnContactEnd) {
+      // 贴靠：水滴继续收缩并缓慢贴近顶部，顶部拉出细颈与水滴相接。
+      final q =
+          ((r - _kReturnLiftEnd) / (_kReturnContactEnd - _kReturnLiftEnd))
+              .clamp(0.0, 1.0);
+      final t = _kReturnBridgeCurve.transform(q);
+      radius = _lerp(
+        baseRadius * _kReturnLiftRadiusScale,
+        baseRadius * _kReturnContactRadiusScale,
+        t,
+      );
+      final top = _lerp(
+        restDepth + _kReturnBridgeGap,
+        restDepth,
+        t,
+      );
+      translateY = 0.0;
+      dropCenterY = top + radius;
+    } else {
+      // 融合吸收：水滴继续缩小、圆心向上收进顶部，直至完全被吞没。
+      final q =
+          ((r - _kReturnContactEnd) / (_kReturnAbsorbEnd - _kReturnContactEnd))
+              .clamp(0.0, 1.0);
+      final contactRadius = baseRadius * _kReturnContactRadiusScale;
+      final offset =
+          contactRadius * (1.0 - _kReturnAbsorbCurve.transform(q));
+      radius = contactRadius * (1.0 - _smooth(0.0, 1.0, q));
+      translateY = 0.0;
+      dropCenterY = restDepth + offset;
+    }
+  } else {
+    // 水滴已完全融入顶部，只剩顶部残液继续向上收回视口外。
+    radius = 0.0;
     final q =
-        ((r - _kReturnApproachEnd) / (_kReturnFuseEnd - _kReturnApproachEnd))
-            .clamp(0.0, 1.0);
-    final pEff = 1.0 - Curves.easeInOutCubic.transform(q);
-    final tau = _clamp01(
-      (pEff - _kPinchStartProgress) / (1.0 - _kPinchStartProgress),
+        ((r - _kReturnAbsorbEnd) / (1.0 - _kReturnAbsorbEnd)).clamp(0.0, 1.0);
+    translateY = _lerp(
+      0.0,
+      _kReturnExitBottom - restDepth,
+      _kReturnRetractCapCurve.transform(q),
     );
-    final params = _hangingParams(
-      width: width,
-      cfg: cfg,
-      rawGap: returnGap,
-      tau: tau,
-      progressOverride: pEff,
-    );
-    final halfPoints = _traceHangingHalf(params);
-    return LiquidPose(
-      visible: params.aw > 0.25 && params.k > 0.05 && halfPoints.length > 4,
-      connected: true,
-      opacity: 1.0,
-      topHalfWidth: fullHalf,
-      overflowY: cfg.topOverflowY,
-      dropCenterY: params.yc,
-      dropRadius: params.radius,
-      iconOpacity: 0,
-      topTranslateY: 0,
-      residualDepth: restDepth,
-      residualCurveHalfWidth: fullHalf,
-      wobbleA2: 0,
-      wobbleA3: 0,
-      halfPoints: halfPoints,
-    );
+    // 已隐藏的圆滴跟随顶部一起上移，避免收尾时重新露出来。
+    dropCenterY = restDepth - radius + translateY;
   }
 
-  // 第三阶段：融合完成后的浅弧整体向上收回顶部，直到完全离开视口。
-  final q = ((r - _kReturnFuseEnd) / (1.0 - _kReturnFuseEnd)).clamp(0.0, 1.0);
-  final params = _hangingParams(
-    width: width,
-    cfg: cfg,
-    rawGap: returnGap,
-    tau: 0.0,
-    progressOverride: 0.0,
-  );
-  final halfPoints = _traceHangingHalf(params);
-  // 收回行程需同时覆盖残液浅弧深度与相连轮廓的弧底，确保末尾完全移出视口。
-  final capBottom = _svgBottom * params.k;
-  final travel = math.max(restDepth, capBottom) + 2.0;
-  final translateY = -Curves.easeInCubic.transform(q) * travel;
+  // 水滴顶部接近顶部残液底部时平滑启用液态黏连，拉开细颈并让融合边界圆润。
+  final gap = dropCenterY - radius - (restDepth + translateY);
+  final gooeySigma =
+      _kReturnGooeySigma *
+      _smooth(
+        0.0,
+        1.0,
+        _clamp01((_kReturnGooeyStartGap - gap) / _kReturnGooeyStartGap),
+      );
+
   return LiquidPose(
     visible: true,
-    connected: true,
+    connected: false,
     opacity: 1.0,
     topHalfWidth: fullHalf,
     overflowY: cfg.topOverflowY,
-    dropCenterY: params.yc + translateY,
-    dropRadius: params.radius,
-    iconOpacity: 0,
+    dropCenterY: dropCenterY,
+    dropRadius: radius,
+    iconOpacity: iconOpacity,
     topTranslateY: translateY,
     residualDepth: restDepth,
     residualCurveHalfWidth: fullHalf,
     wobbleA2: 0,
     wobbleA3: 0,
-    halfPoints: halfPoints,
+    gooeySigma: gooeySigma,
   );
 }
 
@@ -1024,6 +1157,11 @@ List<Offset> _smoothAngleProfile(
   return out;
 }
 
+/// 相连阶段轮廓顶部的超薄液膜厚度阈值（逻辑像素）。
+/// 轮廓在顶部接近水平相切，直接按 `topHalfWidth` 展开会在两侧形成只有
+/// 1~2px 厚的细线；裁掉这部分薄膜后，让可见顶边落在已有实际厚度的曲线上。
+const double _kTopFilmTrimDepth = 1.6;
+
 /// 相连阶段的单一连续轮廓（真实水滴融合形态）。
 Path buildConnectedLiquidPath({
   required double width,
@@ -1031,68 +1169,117 @@ Path buildConnectedLiquidPath({
 }) {
   final half = pose.halfPoints;
   if (half == null || half.length < 4) return Path();
-  final topHalf = pose.topHalfWidth;
   final overflowY = pose.overflowY;
-  final path = Path()
-    ..moveTo(-topHalf, -overflowY)
-    ..lineTo(topHalf, -overflowY)
-    ..lineTo(topHalf, 0);
-  // 右侧半边：镜像半边轮廓并正向走到底部中心。
-  for (var i = 1; i < half.length; i++) {
-    path.lineTo(-half[i].dx, half[i].dy);
+  final bottomDepth = half.last.dy;
+  final trimDepth = math.min(
+    _kTopFilmTrimDepth,
+    math.max(0.0, bottomDepth * 0.35),
+  );
+  // 找到轮廓下降出顶部薄膜后的第一个点，作为可见顶边的肩部。
+  var shoulder = 0;
+  while (shoulder < half.length - 2 && half[shoulder].dy < trimDepth) {
+    shoulder++;
   }
-  // 左侧半边：由底部中心镜像回到顶部左侧。
-  for (var i = half.length - 2; i >= 0; i--) {
-    path.lineTo(half[i].dx, half[i].dy);
-  }
-  path.close();
-  return path.shift(Offset(width / 2.0, pose.topTranslateY));
-}
-
-/// 分离后的顶部余液：横贯屏幕的浅弧，随回弹由窄变宽。
-Path buildResidualCapPath({required double width, required LiquidPose pose}) {
-  final depth = pose.residualDepth;
-  final curveHalf = pose.residualCurveHalfWidth;
-  if (depth <= 0.05 || curveHalf <= 0.25) return Path();
-  final topHalf = pose.topHalfWidth;
-  final overflowY = pose.overflowY;
-  final kx = curveHalf / _svgA;
-  final ky = depth / _svgBottom;
-
-  // 直接用与参考稿一致的两段三次贝塞尔绘制浅弧：
-  // 右半段 (curveHalf, 0) → (0, depth)，左半段镜像回到 (-curveHalf, 0)，
-  // 相比逐点折线在宽屏或大幅缩放下也不会出现折点。
+  final topHalf = -half[shoulder].dx;
+  final shoulderY = half[shoulder].dy;
   final path = Path()
     ..moveTo(-topHalf, -overflowY)
     ..lineTo(topHalf, -overflowY)
     ..lineTo(topHalf, 0)
-    ..lineTo(curveHalf, 0)
-    ..cubicTo(
-      _svgC1 * kx,
-      0,
-      _svgC2 * kx,
-      _svgC2y * ky,
-      _svgD * kx,
-      _svgDy * ky,
-    )
-    ..cubicTo(
-      _svgQ0x * kx,
-      _svgQ0y * ky,
-      _svgR0x * kx,
-      _svgBottom * ky,
-      0,
-      depth,
-    )
-    ..cubicTo(
-      -_svgR0x * kx,
-      _svgBottom * ky,
-      -_svgQ0x * kx,
-      _svgQ0y * ky,
-      -_svgD * kx,
-      _svgDy * ky,
-    )
-    ..cubicTo(-_svgC2 * kx, _svgC2y * ky, -_svgC1 * kx, 0, -curveHalf, 0)
+    ..lineTo(topHalf, shoulderY);
+  // 右侧半边：镜像半边轮廓并正向走到底部中心。
+  for (var i = shoulder + 1; i < half.length; i++) {
+    path.lineTo(-half[i].dx, half[i].dy);
+  }
+  // 左侧半边：由底部中心镜像回到顶部左侧。
+  for (var i = half.length - 2; i >= shoulder; i--) {
+    path.lineTo(half[i].dx, half[i].dy);
+  }
+  path
     ..lineTo(-topHalf, 0)
+    ..close();
+  return path.shift(Offset(width / 2.0, pose.topTranslateY));
+}
+
+/// 在三次贝塞尔参数 [t] 处切分，返回后半段曲线的四个控制点。
+List<Offset> _splitCubicTail(
+  Offset p0,
+  Offset p1,
+  Offset p2,
+  Offset p3,
+  double t,
+) {
+  final a = Offset.lerp(p0, p1, t)!;
+  final b = Offset.lerp(p1, p2, t)!;
+  final c = Offset.lerp(p2, p3, t)!;
+  final d = Offset.lerp(a, b, t)!;
+  final e = Offset.lerp(b, c, t)!;
+  final f = Offset.lerp(d, e, t)!;
+  return [f, e, c, p3];
+}
+
+/// 分离后的顶部余液：居中的浅弧，随回弹由窄变宽；顶部薄膜肩部会被裁掉，
+/// 只保留有实体厚度的弧体，避免两端出现细线。
+Path buildResidualCapPath({required double width, required LiquidPose pose}) {
+  final depth = pose.residualDepth;
+  final curveHalf = pose.residualCurveHalfWidth;
+  if (depth <= 0.05 || curveHalf <= 0.25) return Path();
+  final overflowY = pose.overflowY;
+  final kx = curveHalf / _svgA;
+  final ky = depth / _svgBottom;
+
+  // 与参考稿一致的两段三次贝塞尔：右半段 (curveHalf, 0) → (0, depth)。
+  final d = Offset(_svgD * kx, _svgDy * ky);
+  final seg1 = [
+    Offset(curveHalf, 0),
+    Offset(_svgC1 * kx, 0),
+    Offset(_svgC2 * kx, _svgC2y * ky),
+    d,
+  ];
+  final seg2 = [
+    d,
+    Offset(_svgQ0x * kx, _svgQ0y * ky),
+    Offset(_svgR0x * kx, _svgBottom * ky),
+    Offset(0, depth),
+  ];
+
+  // 浅弧本身非常扁平，顶部两侧会拖出薄膜细线：
+  // 裁掉厚度不足 [trimDepth] 的部分，只保留有实体厚度的弧体。
+  final trimDepth = math.min(_kTopFilmTrimDepth, depth * 0.35);
+  final onFirst = trimDepth <= d.dy;
+  final seg = onFirst ? seg1 : seg2;
+  var lo = 0.0;
+  var hi = 1.0;
+  for (var i = 0; i < 24; i++) {
+    final mid = (lo + hi) / 2;
+    if (_cubic(seg[0], seg[1], seg[2], seg[3], mid).dy < trimDepth) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  final t = (lo + hi) / 2;
+  final tip = _cubic(seg[0], seg[1], seg[2], seg[3], t);
+  if (tip.dx <= 0.25) return Path();
+
+  // 裁切后的右半轮廓：切点处沿原曲线继续到弧底，再镜像拼出左半。
+  final tail = <List<Offset>>[
+    _splitCubicTail(seg[0], seg[1], seg[2], seg[3], t),
+    if (onFirst) seg2,
+  ];
+  final path = Path()
+    ..moveTo(-tip.dx, -overflowY)
+    ..lineTo(tip.dx, -overflowY)
+    ..lineTo(tip.dx, tip.dy);
+  for (final s in tail) {
+    path.cubicTo(s[1].dx, s[1].dy, s[2].dx, s[2].dy, s[3].dx, s[3].dy);
+  }
+  for (var i = tail.length - 1; i >= 0; i--) {
+    final s = tail[i];
+    path.cubicTo(-s[2].dx, s[2].dy, -s[1].dx, s[1].dy, -s[0].dx, s[0].dy);
+  }
+  path
+    ..lineTo(-tip.dx, 0)
     ..close();
   return path.shift(Offset(width / 2.0, pose.topTranslateY));
 }

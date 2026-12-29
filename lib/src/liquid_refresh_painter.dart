@@ -1,4 +1,5 @@
 import "dart:math" as math;
+import "dart:ui" as ui;
 
 import "package:flutter/animation.dart";
 import "package:flutter/foundation.dart";
@@ -31,6 +32,16 @@ class LiquidBodyPainter extends CustomPainter {
   final Animation<double> returnAnim;
 
   final Paint _fillPaint = Paint()..isAntiAlias = true;
+
+  /// 液态黏连用的 Alpha 阈值：高斯模糊后再把 alpha 中值拉成硬边，
+  /// 保留纯色填充的同时在液体相接处自然形成细颈与圆角过渡。
+  static final ui.Paint _gooeyThresholdPaint = ui.Paint()
+    ..colorFilter = const ui.ColorFilter.matrix(<double>[
+      1, 0, 0, 0, 0, //
+      0, 1, 0, 0, 0, //
+      0, 0, 1, 0, 0, //
+      0, 0, 0, 30, -3825, //
+    ]);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -71,14 +82,56 @@ class LiquidBodyPainter extends CustomPainter {
 
     // 已分离：顶部余液与独立水滴使用同一纯色分别绘制。
     final topBottom = pose.topTranslateY + pose.residualDepth;
-    if (pose.topHalfWidth > 0.25 && topBottom > -pose.overflowY - 2) {
+    final drawCap = pose.topHalfWidth > 0.25 && topBottom > -pose.overflowY - 2;
+    final drawDrop = pose.dropRadius > 0.2;
+    final sigma = pose.gooeySigma;
+    if (sigma > 0.05 && pose.opacity > 0.999) {
+      // 回归融合：对顶部残液与水滴做模糊 + Alpha 阈值处理，两者靠近时
+      // 自然拉出液态细颈并平滑融合，不切换轮廓拓扑也不叠加半透明层。
+      final capPath = drawCap
+          ? buildResidualCapPath(width: size.width, pose: pose)
+          : null;
+      final dropPath = drawDrop
+          ? buildLiquidDropPath(width: size.width, pose: pose)
+          : null;
+      Rect? content;
+      if (capPath != null) content = capPath.getBounds();
+      if (dropPath != null) {
+        final dropBounds = dropPath.getBounds();
+        content = content == null
+            ? dropBounds
+            : content.expandToInclude(dropBounds);
+      }
+      if (content == null || content.isEmpty) return;
+      final bounds = content.inflate(sigma * 3.0 + 2.0);
+      final solidPaint = ui.Paint()
+        ..isAntiAlias = true
+        ..color = config.style.color;
+      canvas.saveLayer(bounds, _gooeyThresholdPaint);
+      canvas.saveLayer(
+        bounds,
+        ui.Paint()
+          ..imageFilter = ui.ImageFilter.blur(
+            sigmaX: sigma,
+            sigmaY: sigma,
+            tileMode: ui.TileMode.decal,
+          ),
+      );
+      if (capPath != null) canvas.drawPath(capPath, solidPaint);
+      if (dropPath != null) canvas.drawPath(dropPath, solidPaint);
+      canvas.restore();
+      canvas.restore();
+      return;
+    }
+
+    if (drawCap) {
       canvas.drawPath(
         buildResidualCapPath(width: size.width, pose: pose),
         _fillPaint,
       );
     }
 
-    if (pose.dropRadius > 0.2) {
+    if (drawDrop) {
       canvas.drawPath(
         buildLiquidDropPath(width: size.width, pose: pose),
         _fillPaint,

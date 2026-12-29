@@ -415,13 +415,38 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
     final foreground = _foreground;
     final isRed = _config.style == LiquidRefreshStyle.onPrimary;
     final secondary = isRed ? Colors.white.withValues(alpha: 0.82) : _muted;
+    final topInset = MediaQuery.maybeOf(context)?.padding.top ?? 0.0;
 
     final header = SliverToBoxAdapter(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+        // 液态刷新从页面最顶端生长，标题区需要让出状态栏高度。
+        padding: EdgeInsets.fromLTRB(20, topInset + 8, 20, 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // 页面标题随列表一起被液态组件推下，不再固定遮挡在顶部。
+            Text(
+              "Liquid Pull-to-Refresh",
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: foreground,
+              ),
+            ),
+            const SizedBox(height: 2),
+            ValueListenableBuilder<String>(
+              valueListenable: _status,
+              builder: (context, value, _) {
+                return Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: foreground.withValues(alpha: 0.72),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 18),
             Text(
               switch (_scenario) {
                 _DemoScenario.longList => "长列表 · 可滚动测试",
@@ -552,54 +577,33 @@ class _LiquidRefreshDemoPageState extends State<LiquidRefreshDemoPage> {
 
     return Scaffold(
       backgroundColor: background,
-      appBar: AppBar(
-        backgroundColor: background,
-        foregroundColor: foreground,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        centerTitle: false,
-        titleSpacing: 20,
-        toolbarHeight: 66,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Text(
-              "Liquid Pull-to-Refresh",
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 2),
-            ValueListenableBuilder<String>(
-              valueListenable: _status,
-              builder: (context, value, _) {
-                return Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: foreground.withValues(alpha: 0.72),
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            onPressed: _openSettings,
-            tooltip: "参数设置",
-            icon: const Icon(Icons.tune),
+      // 不再使用 AppBar：液态下拉刷新占据页面最顶端，标题随内容一起移动。
+      body: Stack(
+        children: [
+          LiquidRefreshIndicator(
+            key: ValueKey<_DemoScenario>(_scenario),
+            config: _config,
+            onRefresh: _handleRefresh,
+            onPhaseChanged: _onPhaseChanged,
+            overscrollDecoration: BoxDecoration(color: background),
+            slivers: _buildSlivers(),
           ),
-          const SizedBox(width: 6),
+          Positioned(
+            top: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4, right: 6),
+                child: IconButton(
+                  onPressed: _openSettings,
+                  tooltip: "参数设置",
+                  icon: Icon(Icons.tune, color: foreground),
+                ),
+              ),
+            ),
+          ),
         ],
-      ),
-      body: LiquidRefreshIndicator(
-        key: ValueKey<_DemoScenario>(_scenario),
-        config: _config,
-        onRefresh: _handleRefresh,
-        onPhaseChanged: _onPhaseChanged,
-        overscrollDecoration: BoxDecoration(color: background),
-        slivers: _buildSlivers(),
       ),
     );
   }

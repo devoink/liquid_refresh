@@ -293,7 +293,9 @@ void main() {
       width: width,
       pose: settled,
     ).getBounds();
-    expect(capBounds.width, closeTo(215, 0.5));
+    // 顶部超薄薄膜肩部被裁掉，只保留有实体厚度的浅弧体。
+    expect(capBounds.width, closeTo(76.44, 1.0));
+    expect(capBounds.width, lessThan(settled.topHalfWidth * 2));
     expect(capBounds.center.dx, closeTo(width / 2, 0.5));
 
     final pulling = computeLiquidPose(
@@ -492,7 +494,7 @@ void main() {
     expect(large.topHalfWidth, closeTo(small.topHalfWidth, 0.01));
   });
 
-  test("刷新结束水滴通过融合轮廓重新并入顶部再收回", () {
+  test("刷新结束水滴先与文案上移到顶部附近，再融合收回", () {
     const config = LiquidRefreshConfig();
     const width = 390.0;
     LiquidPose returning(double r) => computeLiquidPose(
@@ -520,55 +522,157 @@ void main() {
     expect(start.dropRadius, closeTo(settled.dropRadius, 0.01));
     expect(start.residualDepth, closeTo(settled.residualDepth, 0.01));
 
-    // 等待阶段结束的瞬间细颈回接，水滴位置与尺寸保持连续。
-    final beforeFuse = returning(0.219);
-    final fuseStart = returning(0.221);
-    expect(fuseStart.connected, isTrue);
-    expect(fuseStart.dropCenterY, closeTo(beforeFuse.dropCenterY, 0.5));
-    expect(fuseStart.dropRadius, closeTo(beforeFuse.dropRadius, 0.3));
-    expect(fuseStart.residualDepth, closeTo(beforeFuse.residualDepth, 0.3));
-    expect(fuseStart.iconOpacity, lessThan(0.01));
+    // 抬升阶段：文案缩小淡出的同时，水滴与文案一起向上移动并同步缩小，
+    // 仍保持分离态。
+    final lifting = returning(0.2);
+    expect(lifting.connected, isFalse);
+    expect(lifting.dropCenterY, lessThan(start.dropCenterY - 8));
+    expect(lifting.dropRadius, lessThan(start.dropRadius));
+    expect(lifting.dropRadius, greaterThan(start.dropRadius * 0.70));
+    expect(lifting.residualDepth, closeTo(settled.residualDepth, 0.01));
+    expect(lifting.iconOpacity, lessThan(start.iconOpacity));
+    // 远离顶部时不启用液态黏连，保持干净的独立圆滴。
+    expect(lifting.gooeySigma, 0.0);
+    expect(
+      liquidStatusLabelOpacity(
+        phase: LiquidRefreshPhase.returning,
+        gap: 0,
+        returnProgress: 0.2,
+        resultProgress: 0,
+        hasResult: false,
+        config: config,
+      ),
+      inExclusiveRange(0.0, 1.0),
+    );
+    expect(
+      liquidStatusLabelScale(
+        phase: LiquidRefreshPhase.returning,
+        gap: 0,
+        returnProgress: 0.2,
+        config: config,
+      ),
+      inExclusiveRange(0.6, 0.95),
+    );
+    double clearanceAt(double r) => liquidContentClearance(
+      phase: LiquidRefreshPhase.returning,
+      gap: 0,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: r,
+      width: width,
+      config: config,
+    );
+    expect(clearanceAt(0.2), lessThan(clearanceAt(0) - 15));
 
-    // 融合起始时形成极细的液丝细颈，随后细颈逐渐变粗并收回水滴。
-    double neckHalfWidth(LiquidPose pose) {
-      final half = pose.halfPoints!;
-      final cutY = pose.dropCenterY - pose.dropRadius * 0.5;
-      var minHalf = double.infinity;
-      for (final pt in half) {
-        if (pt.dy < cutY && pt.dx.abs() < minHalf) {
-          minHalf = pt.dx.abs();
-        }
-      }
-      return minHalf;
-    }
+    // 文案缩到最小并淡出时，水滴已抬升到靠近顶部的位置。
+    final nearTop = returning(0.36);
+    expect(nearTop.connected, isFalse);
+    expect(
+      liquidStatusLabelOpacity(
+        phase: LiquidRefreshPhase.returning,
+        gap: 0,
+        returnProgress: 0.36,
+        resultProgress: 0,
+        hasResult: false,
+        config: config,
+      ),
+      0.0,
+    );
+    final nearTopGap =
+        nearTop.dropCenterY - nearTop.dropRadius - nearTop.residualDepth;
+    expect(nearTopGap, inExclusiveRange(0.0, 10.0));
+    // 水滴在抬升到顶部附近的过程中持续缩小。
+    expect(nearTop.dropRadius, lessThan(lifting.dropRadius));
+    // 靠近顶部之前水滴保持独立；贴靠拉丝阶段水滴顶部仍在残液下方，
+    // 由液态黏连先拉出细颈，随后才真正重叠融入。
+    final bridging = returning(0.45);
+    expect(
+      bridging.dropCenterY - bridging.dropRadius,
+      greaterThan(bridging.residualDepth),
+    );
+    final beforeContact = returning(0.5);
+    expect(
+      beforeContact.dropCenterY - beforeContact.dropRadius,
+      greaterThan(beforeContact.residualDepth),
+    );
+    final contact = returning(0.6);
+    expect(
+      contact.dropCenterY - contact.dropRadius,
+      lessThan(contact.residualDepth),
+    );
+    // 靠近顶部时平滑启用液态黏连（模糊 + 阈值），产生细颈与有机融合边界。
+    expect(nearTop.gooeySigma, greaterThan(0.0));
+    expect(bridging.gooeySigma, greaterThan(nearTop.gooeySigma));
+    expect(beforeContact.gooeySigma, greaterThan(bridging.gooeySigma));
+    expect(contact.gooeySigma, greaterThan(beforeContact.gooeySigma));
+    expect(contact.gooeySigma, closeTo(4.6, 0.05));
 
-    final thinNeck = neckHalfWidth(fuseStart);
-    expect(thinNeck, lessThan(2.5));
-    final midFuse = returning(0.42);
-    expect(midFuse.connected, isTrue);
-    expect(neckHalfWidth(midFuse), greaterThan(thinNeck + 2.0));
+    // 融合阶段保持同一套「顶部残液 + 圆滴」几何，不切换轮廓拓扑。
+    final merging = returning(0.62);
+    expect(merging.connected, isFalse);
+    expect(merging.dropCenterY - merging.dropRadius, lessThan(4.0));
+    expect(merging.dropCenterY + merging.dropRadius, greaterThan(20.0));
+    expect(merging.residualDepth, closeTo(settled.residualDepth, 0.01));
+    expect(merging.topTranslateY, 0.0);
+    expect(merging.gooeySigma, closeTo(contact.gooeySigma, 0.001));
+    // 融合阶段水滴继续缩小，不会突然跳变。
+    expect(merging.dropRadius, lessThan(contact.dropRadius));
+    expect(merging.dropRadius, greaterThan(contact.dropRadius * 0.5));
 
-    // 融合阶段同时保留顶部余液与相连颈部的有机轮廓。
-    var sawNeckFusion = false;
-    for (var i = 24; i <= 76; i++) {
-      final pose = returning(i / 100);
-      if (pose.connected &&
-          (pose.halfPoints?.length ?? 0) > 4 &&
-          pose.residualDepth > 0) {
-        sawNeckFusion = true;
-        break;
-      }
-    }
-    expect(sawNeckFusion, isTrue);
+    // 圆滴被顶部逐渐吞没：融合后底部连续上升，圆滴完全藏入顶部残液内。
+    final absorbed = returning(0.82);
+    expect(absorbed.connected, isFalse);
+    expect(absorbed.dropRadius, lessThanOrEqualTo(0.01));
+    expect(
+      absorbed.dropCenterY + absorbed.dropRadius,
+      closeTo(absorbed.residualDepth + absorbed.topTranslateY, 0.05),
+    );
 
-    // 收尾阶段整条液面完全收回顶部视口之外。
+    // 收尾阶段只剩顶部残液继续向上收回视口外。
     final end = returning(1);
-    expect(end.connected, isTrue);
+    expect(end.connected, isFalse);
     expect(end.topTranslateY, lessThan(-end.residualDepth));
     expect(
-      buildConnectedLiquidPath(width: width, pose: end).getBounds().bottom,
+      buildResidualCapPath(width: width, pose: end).getBounds().bottom,
       lessThanOrEqualTo(0.01),
     );
+  });
+
+  test("收回过程从细颈回接到完全收回保持连续运动不卡顿", () {
+    const config = LiquidRefreshConfig();
+    const width = 390.0;
+    double clearanceAt(double r) => liquidContentClearance(
+      phase: LiquidRefreshPhase.returning,
+      gap: 0,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: r,
+      width: width,
+      config: config,
+    );
+
+    // 模拟 60fps 逐帧采样收回阶段：文字缩回结束后（r > 0.24）到接近收尾前
+    // 每一帧液体底部都在连续下降，不会在任何阶段衔接处停顿。
+    const durationMs = 560.0;
+    const frameMs = 1000 / 60;
+    var prev = clearanceAt(0);
+    var minStep = double.infinity;
+    var stallFrames = 0;
+    for (var ms = frameMs; ms <= durationMs + 0.01; ms += frameMs) {
+      final r = (ms / durationMs).clamp(0.0, 1.0);
+      final current = clearanceAt(r);
+      expect(current, lessThanOrEqualTo(prev + 0.01));
+      final step = prev - current;
+      if (r > 0.24 && r < 0.70) {
+        if (step < minStep) minStep = step;
+        if (step < 0.8) stallFrames++;
+      }
+      prev = current;
+    }
+    expect(stallFrames, 0);
+    expect(minStep, greaterThan(0.8));
+    // 收尾完全移出视口。
+    expect(clearanceAt(1), lessThanOrEqualTo(0));
   });
 
   ScrollPosition scrollPosition(WidgetTester tester) {
@@ -776,19 +880,32 @@ void main() {
     final normal = settled(const LiquidRefreshConfig());
     expect(normal.topHalfWidth, closeTo(107.5, 0.01));
     expect(normal.residualCurveHalfWidth, closeTo(107.5, 0.01));
+    final normalCap = buildResidualCapPath(
+      width: width,
+      pose: normal,
+    ).getBounds();
+    // 裁掉两侧薄膜肩部后，可见浅弧宽度约为 0.5 顶宽 × 0.71。
+    expect(normalCap.width, closeTo(76.44, 1.0));
 
     // 1.0 横贯屏幕：半宽 = 390 / 2 + 20 = 215。
     final full = settled(const LiquidRefreshConfig(topWidthScale: 1.0));
     expect(full.topHalfWidth, closeTo(215, 0.01));
-    expect(
-      buildResidualCapPath(width: width, pose: full).getBounds().width,
-      closeTo(430, 0.5),
-    );
+    final fullCap = buildResidualCapPath(
+      width: width,
+      pose: full,
+    ).getBounds();
+    expect(fullCap.width, closeTo(152.88, 1.0));
+    expect(fullCap.width, closeTo(normalCap.width * 2, 1.0));
 
     // 0.3 收窄顶部液面。
     final narrow = settled(const LiquidRefreshConfig(topWidthScale: 0.3));
     expect(narrow.topHalfWidth, closeTo(215 * 0.3, 0.01));
     expect(narrow.residualCurveHalfWidth, closeTo(215 * 0.3, 0.01));
+    final narrowCap = buildResidualCapPath(
+      width: width,
+      pose: narrow,
+    ).getBounds();
+    expect(narrowCap.width, closeTo(fullCap.width * 0.3, 0.5));
 
     // 下拉阶段顶部宽度同步生效，越界值被限制在 0.1 ~ 1.0。
     final pulling = computeLiquidPose(
@@ -801,6 +918,42 @@ void main() {
       config: const LiquidRefreshConfig(topWidthScale: 2.0),
     );
     expect(pulling.topHalfWidth, closeTo(215, 0.01));
+  });
+
+  test("相连轮廓与残液浅弧不会在顶部两侧拖出薄膜细线", () {
+    const config = LiquidRefreshConfig();
+    const width = 390.0;
+    final pulling = computeLiquidPose(
+      phase: LiquidRefreshPhase.idle,
+      gap: 40,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: 0,
+      width: width,
+      config: config,
+    );
+    final pathWidth = buildConnectedLiquidPath(
+      width: width,
+      pose: pulling,
+    ).getBounds().width;
+    // 原始展开宽度约 213，薄膜裁切后只保留中间有厚度的轮廓（约 80）。
+    expect(pathWidth, closeTo(80.31, 1.0));
+    expect(pathWidth, lessThan(pulling.topHalfWidth * 2 * 0.5));
+
+    final settled = computeLiquidPose(
+      phase: LiquidRefreshPhase.refreshing,
+      gap: 0,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: 0,
+      width: width,
+      config: config,
+    );
+    final capWidth = buildResidualCapPath(
+      width: width,
+      pose: settled,
+    ).getBounds().width;
+    expect(capWidth, lessThan(settled.topHalfWidth * 2 * 0.5));
   });
 
   test("超过阈值后水滴继续下探的幅度收敛在一个水滴半径内", () {
@@ -916,6 +1069,134 @@ void main() {
         LiquidRefreshPhase.idle,
       ]),
     );
+    expect(scrollPosition(tester).pixels, 0);
+  });
+
+  testWidgets("拖拽下拉时内容区随液体与文案一起被推下", (tester) async {
+    await pumpIndicator(
+      tester,
+      onRefresh: () async => LiquidRefreshResult.success,
+    );
+    final width = tester.getSize(find.byType(LiquidRefreshIndicator)).width;
+    final transformFinder = find.ancestor(
+      of: scrollView(),
+      matching: find.byType(Transform),
+    );
+
+    final gesture = await tester.startGesture(tester.getCenter(scrollView()));
+    await gesture.moveBy(const Offset(0, 60));
+    await tester.pump();
+
+    final gap = -scrollPosition(tester).pixels;
+    expect(gap, greaterThan(0));
+    final clearance = liquidContentClearance(
+      phase: LiquidRefreshPhase.idle,
+      gap: gap,
+      startGap: 0,
+      detachProgress: 0,
+      returnProgress: 0,
+      width: width,
+      config: fastConfig,
+    );
+    final push = tester
+        .widget<Transform>(transformFinder.first)
+        .transform
+        .storage[13];
+    expect(push, greaterThan(0));
+    // 内容区顶部 = 滚动越界位移 + 额外推下距离，正好落在液态组件下方。
+    expect(gap + push, closeTo(clearance, 0.5));
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Transform>(transformFinder.first).transform.storage[13],
+      closeTo(0, 0.01),
+    );
+    expect(scrollPosition(tester).pixels, 0);
+  });
+
+  testWidgets("收回阶段内容区随液态元素同步平滑上移", (tester) async {
+    final completer = Completer<void>();
+    await pumpIndicator(
+      tester,
+      onRefresh: () async {
+        await completer.future;
+        return LiquidRefreshResult.success;
+      },
+    );
+
+    final gesture = await tester.startGesture(tester.getCenter(scrollView()));
+    await gesture.moveBy(const Offset(0, 300));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+
+    final hold = -scrollPosition(tester).pixels;
+    expect(hold, greaterThan(0));
+    completer.complete();
+
+    // 收回过程中滚动占位应逐帧连续减小，而不是等液体消失后才回弹。
+    final gaps = <double>[];
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      gaps.add(-scrollPosition(tester).pixels);
+    }
+    await tester.pumpAndSettle();
+
+    final retracting = gaps.where((g) => g > 1 && g < hold - 5).toList();
+    expect(retracting, isNotEmpty);
+    for (var i = 1; i < retracting.length; i++) {
+      expect(retracting[i], lessThanOrEqualTo(retracting[i - 1] + 0.01));
+    }
+    expect(scrollPosition(tester).pixels, 0);
+  });
+
+  testWidgets("收回阶段整个滚动视图不上移，列表底部不会露出空白", (tester) async {
+    final completer = Completer<void>();
+    await pumpIndicator(
+      tester,
+      onRefresh: () async {
+        await completer.future;
+        return LiquidRefreshResult.success;
+      },
+    );
+    final transformFinder = find.ancestor(
+      of: scrollView(),
+      matching: find.byType(Transform),
+    );
+
+    final gesture = await tester.startGesture(tester.getCenter(scrollView()));
+    await gesture.moveBy(const Offset(0, 300));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+
+    final hold = -scrollPosition(tester).pixels;
+    expect(hold, greaterThan(0));
+    completer.complete();
+
+    var minOffset = 0.0;
+    var sawRetracting = false;
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final offset = tester
+          .widget<Transform>(transformFinder.first)
+          .transform
+          .storage[13];
+      if (offset < minOffset) minOffset = offset;
+      // 回收阶段滚动占位应随液体一起平滑减小，而不是靠平移整个视口。
+      final gap = -scrollPosition(tester).pixels;
+      if (gap > 1 && gap < hold - 5) {
+        sawRetracting = true;
+        expect(offset, closeTo(0, 0.01));
+      }
+    }
+    await tester.pumpAndSettle();
+    expect(sawRetracting, isTrue);
+    // 全程不允许出现负向平移，否则 ScrollView 底部会上移露出空白。
+    expect(minOffset, greaterThanOrEqualTo(-0.01));
     expect(scrollPosition(tester).pixels, 0);
   });
 }

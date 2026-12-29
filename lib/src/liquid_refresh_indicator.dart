@@ -25,6 +25,10 @@ class _PullGestureState {
   /// 刷新进行中需要保留的顶部越界占位高度（为 null 表示正常回弹）。
   double? holdGap;
 
+  /// 回归阶段由动画逐帧直接控制滚动位置（让内容随液体同步收回且不露出
+  /// 视口底部空白），期间禁止物理回弹与用户拖拽干预。
+  bool manualReturn = false;
+
   bool get allowTopOverscroll => active && fromTop && !topLocked;
 }
 
@@ -48,6 +52,10 @@ class TopBouncePhysics extends BouncingScrollPhysics {
   double? get holdGap => _gesture.holdGap;
   set holdGap(double? value) => _gesture.holdGap = value;
 
+  /// 回归阶段是否由动画逐帧接管滚动位置。
+  bool get manualReturn => _gesture.manualReturn;
+  set manualReturn(bool value) => _gesture.manualReturn = value;
+
   @override
   TopBouncePhysics applyTo(ScrollPhysics? ancestor) {
     return TopBouncePhysics._shared(_gesture, parent: buildParent(ancestor));
@@ -55,6 +63,7 @@ class TopBouncePhysics extends BouncingScrollPhysics {
 
   @override
   double applyPhysicsToUserOffset(ScrollMetrics position, double offset) {
+    if (_gesture.manualReturn) return 0.0;
     if (!_gesture.active) {
       _gesture.active = true;
       _gesture.fromTop = position.pixels <= position.minScrollExtent + 0.5;
@@ -96,6 +105,8 @@ class TopBouncePhysics extends BouncingScrollPhysics {
     // 松手后本次拖拽手势结束。
     _gesture.active = false;
     _gesture.fromTop = false;
+    // 回归阶段滚动位置由动画逐帧控制，不启动物理回弹。
+    if (_gesture.manualReturn) return null;
 
     final tolerance = toleranceFor(position);
     final hold = _gesture.holdGap;
@@ -243,6 +254,19 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
   /// 文案 painter 持有用于复用的 TextPainter 缓存，在重建或销毁时释放。
   LiquidLabelPainter? _labelPainter;
 
+  /// 视口贴顶时内容首部的安全区留白；仅在占位 / 内容下推时用于扣除，
+  /// 避免状态栏留白被重复叠加到液态组件下方。
+  double _resolveTopInsetTrim() {
+    final topInset = _mediaTopInset;
+    if (topInset <= 0.0) return 0.0;
+    final box = context.findRenderObject();
+    final atTop =
+        box is! RenderBox ||
+        !box.hasSize ||
+        box.localToGlobal(Offset.zero).dy <= 0.5;
+    return atTop ? topInset : 0.0;
+  }
+
   /// 刷新组件区域的占位高度（顶部余液 + 水滴 + 下方文字）。
   double _holdHeight() {
     final width = context.size?.width ?? _mediaWidth;
@@ -303,6 +327,37 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
       duration: const Duration(milliseconds: 240),
     );
     _timing = AnimationController(vsync: this);
+    _returnAnim.addListener(_syncReturnScroll);
+  }
+
+  /// 回归阶段：按当前液态元素实际可见高度同步滚动越界，让内容区随液体
+  /// 一起收回，同时保持 ScrollView 占满视口，避免平移整个视口露出底部空白。
+  void _syncReturnScroll() {
+    if (!mounted ||
+        !_scroll.hasClients ||
+        _phase.value != LiquidRefreshPhase.returning) {
+      return;
+    }
+    final width = context.size?.width ?? _mediaWidth;
+    final trim = _resolveTopInsetTrim();
+    final clearance = math.max(
+      0.0,
+      liquidContentClearance(
+            phase: LiquidRefreshPhase.returning,
+            gap: 0,
+            startGap: _startGap.value,
+            detachProgress: _detach.value,
+            returnProgress: _returnAnim.value,
+            width: width,
+            config: widget.config,
+          ) -
+          trim,
+    );
+    final position = _scroll.position;
+    final target = position.minScrollExtent - clearance;
+    if ((position.pixels - target).abs() > 0.01) {
+      position.jumpTo(target);
+    }
   }
 
   @override
@@ -346,6 +401,7 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
     _gapBoxPainterDecoration = null;
     _labelPainter?.disposeCachedTextPainter();
     _labelPainter = null;
+    _returnAnim.removeListener(_syncReturnScroll);
     _detach.dispose();
     _returnAnim.dispose();
     _spin.dispose();
@@ -501,11 +557,16 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
       }
 
       _setPhase(LiquidRefreshPhase.returning);
+      // 回归阶段改由动画逐帧同步滚动位置：内容区随液态元素一起收回，
+      // 且 ScrollView 始终占满视口，不会平移露出底部空白。
+      _physics.manualReturn = true;
+      _physics.holdGap = null;
       _returnAnim.duration = result == LiquidRefreshResult.cancel
           ? config.cancelReturnDuration
           : config.returnDuration;
       await _returnAnim.forward(from: 0).orCancel;
       if (!mounted) return;
+      _physics.manualReturn = false;
       // 水滴融合收回后释放顶部占位高度，列表平滑回到顶部。
       await _releaseHold(config);
       if (!mounted) return;
@@ -519,6 +580,7 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
       if (mounted) {
         // 异常路径下若占位尚未释放，先让列表回到顶部再结束刷新阶段。
         if (_physics.holdGap != null ||
+            _physics.manualReturn ||
             (_scroll.hasClients &&
                 _scroll.position.pixels <
                     _scroll.position.minScrollExtent - 0.5)) {
@@ -528,11 +590,14 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
           _spin.stop();
           _spin.value = 0;
           _detach.value = 0;
-          _returnAnim.value = 0;
           _resultAnim.value = 0;
           _result.value = null;
+          _physics.holdGap = null;
+          _physics.manualReturn = false;
           _physics.topLocked = false;
+          // 先切回 idle 再清零回归进度，避免同步滚动监听把列表再次拉回占位。
           _setPhase(LiquidRefreshPhase.idle);
+          _returnAnim.value = 0;
           _refreshInFlight = false;
         }
       }
@@ -542,6 +607,7 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
   /// 释放刷新期间保留的顶部占位高度，列表平滑回到顶部。
   Future<void> _releaseHold(LiquidRefreshConfig config) async {
     _physics.holdGap = null;
+    _physics.manualReturn = false;
     if (!mounted || !_scroll.hasClients) return;
     final position = _scroll.position;
     final target = position.minScrollExtent;
@@ -608,17 +674,59 @@ class _LiquidRefreshIndicatorState extends State<LiquidRefreshIndicator>
           // 触控板双指手势抬起时发出的是 PointerPanZoomEndEvent，而不是
           // PointerUpEvent；不监听它会导致下拉后松手无法结算刷新。
           onPointerPanZoomEnd: (_) => _finishPull(),
-          child: NotificationListener<ScrollNotification>(
-            onNotification: _onScroll,
-            child: ScrollConfiguration(
-              behavior: scrollBehavior,
-              child: CustomScrollView(
-                controller: _scroll,
-                physics: widget.physics ?? _physics,
-                scrollCacheExtent: widget.scrollCacheExtent,
-                slivers: widget.slivers,
-              ),
-            ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final contentWidth = constraints.maxWidth;
+              return AnimatedBuilder(
+                animation: Listenable.merge([
+                  _gap,
+                  _startGap,
+                  _phase,
+                  _detach,
+                  _returnAnim,
+                ]),
+                // CustomScrollView 作为 child 只构建一次，动画帧仅更新位移。
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: _onScroll,
+                  child: ScrollConfiguration(
+                    behavior: scrollBehavior,
+                    child: CustomScrollView(
+                      controller: _scroll,
+                      physics: widget.physics ?? _physics,
+                      scrollCacheExtent: widget.scrollCacheExtent,
+                      slivers: widget.slivers,
+                    ),
+                  ),
+                ),
+                builder: (context, child) {
+                  final gap = _gap.value;
+                  final phase = _phase.value;
+                  final trim = _resolveTopInsetTrim();
+                  final clearance = math.max(
+                    0.0,
+                    liquidContentClearance(
+                          phase: phase,
+                          gap: gap,
+                          startGap: _startGap.value,
+                          detachProgress: _detach.value,
+                          returnProgress: _returnAnim.value,
+                          width: contentWidth,
+                          config: config,
+                        ) -
+                        trim,
+                  );
+                  // 滚动越界已把内容推下 gap，这里补足液体 / 文案超出的部分，
+                  // 让内容区始终紧贴液态指示器底部，不被悬浮层覆盖。
+                  // 回归阶段由 _syncReturnScroll 直接驱动滚动位置，无需负向平移，
+                  // 避免整个 ScrollView 上移后底部露出空白。
+                  final push = math.max(0.0, clearance - gap);
+                  return Transform.translate(
+                    offset: Offset(0, push),
+                    child: child,
+                  );
+                },
+              );
+            },
           ),
         ),
         Positioned(
